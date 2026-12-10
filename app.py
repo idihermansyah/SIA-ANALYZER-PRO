@@ -1,50 +1,92 @@
 # ==============================================================================
 # APLIKASI WEB STREAMLIT: ANALISIS SISTEM AKUNTANSI (SIA-ANALYZER PRO)
-# Fitur Lengkap: Pencarian, Filter, Ceklis, Ceklis All, Edit, Hapus,
-#                Cetak PDF Semua, Download Excel Semua & Audit Trail Persisten
+# Fitur Lengkap: Antarmuka Elegan & Responsif, Pencarian, Filter, Ceklis,
+#                Ceklis All, Edit, Hapus, Cetak PDF Semua & Download Excel Semua
 # ==============================================================================
-import os  # Mengimpor modul os untuk manajemen direktori
-import io  # Mengimpor modul io untuk aliran data biner Excel & PDF
-import numpy as np  # Mengimpor NumPy untuk komputasi statistik & baseline data
+import os  # Mengimpor modul os untuk navigasi sistem berkas dan folder
+import io  # Mengimpor modul io untuk aliran memori biner Excel & PDF
+import numpy as np  # Mengimpor NumPy untuk komputasi statistik & data baseline
 import pandas as pd  # Mengimpor Pandas untuk manipulasi tabel akuntansi
-import matplotlib  # Mengimpor Matplotlib untuk grafik PDF
-matplotlib.use("Agg")  # Menggunakan backend non-interaktif Agg agar aman & anti layar hitam di server Linux Streamlit Cloud
-import matplotlib.pyplot as plt  # Mengimpor pyplot untuk render grafik
+import matplotlib  # Mengimpor Matplotlib untuk pembuatan grafik laporan
+matplotlib.use("Agg")  # Menggunakan backend non-interaktif Agg agar aman & anti layar hitam di Streamlit Cloud
+import matplotlib.pyplot as plt  # Mengimpor pyplot untuk merender grafik statistik
 from matplotlib.backends.backend_pdf import PdfPages  # Mengimpor PdfPages untuk ekspor PDF multi-halaman
-import streamlit as st  # Mengimpor Streamlit untuk antarmuka web interaktif
-from datetime import datetime  # Mengimpor datetime untuk stempel waktu
-from audit_engine import proses_audit_dan_buku_besar, ENGINE_VERSION  # Mengimpor modul mesin audit
+import streamlit as st  # Mengimpor Streamlit sebagai kerangka kerja antarmuka web
+from datetime import datetime  # Mengimpor datetime untuk pencatatan stempel waktu
+from audit_engine import proses_audit_dan_buku_besar, ENGINE_VERSION  # Mengimpor modul mesin audit internal
 
+# Konfigurasi halaman utama aplikasi web Streamlit agar responsif di seluruh perangkat
 st.set_page_config(
     page_title="SIA-Analyzer Pro | Aplikasi Analisis Sistem Akuntansi",
     page_icon="📊",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="auto"  # Otomatis menyesuaikan sidebar pada HP, tablet, maupun laptop
 )
 
-# Menyuntikkan CSS tema terang eksplisit agar antarmuka cerah tanpa folder .streamlit/config.toml
+# Menyuntikkan CSS tema terang elegan, tipografi modern, kartuKPI bersih & responsif multi-perangkat
 st.markdown("""
 <style>
-    .stApp { background-color: #f8fafc; color: #0f172a; }
+    /* Latar belakang utama terang & tipografi presisi */
+    .stApp { background-color: #f8fafc; color: #0f172a; font-family: 'Inter', -apple-system, sans-serif; }
     section[data-testid="stSidebar"] { background-color: #f1f5f9; border-right: 1px solid #cbd5e1; }
+
+    /* Hero Banner Header Gradien Profesional */
+    .hero-sia {
+        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #0369a1 100%);
+        color: #ffffff;
+        padding: 1.4rem 1.8rem;
+        border-radius: 16px;
+        margin-bottom: 1.2rem;
+        box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.15);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .hero-sia h1 { color: #ffffff !important; font-size: 1.55rem; margin: 0 0 0.35rem 0; font-weight: 700; }
+    .hero-sia p { color: #e2e8f0; font-size: 0.88rem; margin: 0; }
+    .hero-badge {
+        display: inline-block;
+        background: rgba(255, 255, 255, 0.15);
+        color: #f8fafc;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        margin-top: 0.6rem;
+        margin-right: 0.4rem;
+    }
+
+    /* Gaya Kartu Metrik KPI Elegan */
     div[data-testid="stMetric"] {
         background-color: #ffffff;
         border: 1px solid #e2e8f0;
+        border-left: 4px solid #2563eb;
         padding: 14px 16px;
         border-radius: 12px;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+
+    /* Optimasi responsif layar HP / tablet & koneksi bandwidth rendah */
+    @media (max-width: 768px) {
+        .block-container { padding-left: 0.75rem !important; padding-right: 0.75rem !important; padding-top: 0.8rem !important; }
+        .hero-sia { padding: 1rem 1.1rem; }
+        .hero-sia h1 { font-size: 1.22rem !important; }
     }
 </style>
 """, unsafe_allow_html=True)
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data_storage")
-os.makedirs(DATA_DIR, exist_ok=True)
-DB_FILE = os.path.join(DATA_DIR, "database_transaksi_aktif.xlsx")
-AUDIT_LOG_FILE = os.path.join(DATA_DIR, "audit_trail_aktivitas.csv")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))  # Direktori akar tempat app.py berada
+DATA_DIR = os.path.join(BASE_DIR, "data_storage")  # Folder penyimpanan data persisten terpisah dari kode
+os.makedirs(DATA_DIR, exist_ok=True)  # Membuat folder data_storage secara otomatis jika belum ada
+DB_FILE = os.path.join(DATA_DIR, "database_transaksi_aktif.xlsx")  # File database transaksi aktif
+AUDIT_LOG_FILE = os.path.join(DATA_DIR, "audit_trail_aktivitas.csv")  # File log jejak audit pengguna
+
+@st.cache_data(ttl=300, show_spinner=False)
+def jalankan_audit_tercache(df_json_str, batas_nom, j_mulai, j_selesai):
+    """Menyimpan hasil komputasi audit di cache memori agar responsif pada jaringan kurang stabil."""
+    df_lokal = pd.read_json(io.StringIO(df_json_str), orient="split")
+    return proses_audit_dan_buku_besar(df_lokal, batas_nom, j_mulai, j_selesai)
 
 def bangkitkan_data_baseline_otomatis():
-    """Membangkitkan dataset baseline otomatis saat pertama kali dijalankan di Streamlit Cloud."""
+    """Membangkitkan dataset baseline bersih secara otomatis saat pertama dijalankan di cloud."""
     np.random.seed(2026)
     kegiatan_list = [
         ("Penertiban Kawasan Zona Pelabuhan & Dermaga", "JK-Pengeluaran Kas", "BKK", "5101", "Beban Operasional Lapangan", "1102", "Bank Operasional"),
@@ -95,7 +137,7 @@ def bangkitkan_data_baseline_otomatis():
     return df_init
 
 def catat_audit_trail(aktor, aktivitas, objek, hasil):
-    """Mencatat jejak audit aktivitas pengguna secara persisten."""
+    """Mencatat jejak audit setiap perubahan data secara persisten ke CSV."""
     baris_log = pd.DataFrame([{
         "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "Aktor_Pengguna": aktor, "Aktivitas": aktivitas,
@@ -108,26 +150,26 @@ def catat_audit_trail(aktor, aktivitas, objek, hasil):
         baris_log.to_csv(AUDIT_LOG_FILE, index=False)
 
 def bangun_semua_excel_bytes(df_mentah, df_audit_full, df_gl_rekap, df_sop_skor, df_stat_ringkas):
-    """Membangun berkas Excel multi-sheet lengkap untuk diunduh."""
+    """Membangun berkas Excel multi-sheet lengkap untuk seluruh hasil analisis."""
     buffer_excel = io.BytesIO()
-    with pd.ExcelWriter(buffer_excel, engine='openpyxl') as writer:
-        df_mentah.to_excel(writer, sheet_name='01_Data_Transaksi_Asli', index=False)
-        df_audit_full.to_excel(writer, sheet_name='02_Hasil_Validasi_Audit', index=False)
-        df_gl_rekap.to_excel(writer, sheet_name='03_Buku_Besar_Posted', index=False)
-        df_sop_skor.to_excel(writer, sheet_name='04_Evaluasi_7_Aspek_SOP', index=False)
-        df_stat_ringkas.to_excel(writer, sheet_name='05_Statistik_Deskriptif', index=False)
+    with pd.ExcelWriter(buffer_excel, engine="openpyxl") as writer:
+        df_mentah.to_excel(writer, sheet_name="01_Data_Transaksi_Asli", index=False)
+        df_audit_full.to_excel(writer, sheet_name="02_Hasil_Validasi_Audit", index=False)
+        df_gl_rekap.to_excel(writer, sheet_name="03_Buku_Besar_Posted", index=False)
+        df_sop_skor.to_excel(writer, sheet_name="04_Evaluasi_7_Aspek_SOP", index=False)
+        df_stat_ringkas.to_excel(writer, sheet_name="05_Statistik_Deskriptif", index=False)
         if os.path.exists(AUDIT_LOG_FILE):
-            pd.read_csv(AUDIT_LOG_FILE).to_excel(writer, sheet_name='06_Audit_Trail_Log', index=False)
+            pd.read_csv(AUDIT_LOG_FILE).to_excel(writer, sheet_name="06_Audit_Trail_Log", index=False)
     return buffer_excel.getvalue()
 
 def bangun_semua_pdf_bytes(df_audit_full, df_gl_rekap, df_sop_skor, total_skor_sop):
-    """Membangun laporan PDF multi-halaman lengkap berisi ringkasan eksekutif dan grafik."""
+    """Membangun dokumen PDF resmi multi-halaman berisi ikhtisar audit, SOP, Buku Besar & grafik."""
     buffer_pdf = io.BytesIO()
-    df_posted = df_audit_full[df_audit_full['Status_Workflow'].str.contains('POSTED')]
-    df_ditolak = df_audit_full[df_audit_full['Status_Workflow'].str.contains('DITOLAK')]
+    df_posted = df_audit_full[df_audit_full["Status_Workflow"].str.contains("POSTED")]
+    df_ditolak = df_audit_full[df_audit_full["Status_Workflow"].str.contains("DITOLAK")]
     with PdfPages(buffer_pdf) as pdf:
         fig_p1, ax_p1 = plt.subplots(figsize=(11, 8.5))
-        ax_p1.axis('off')
+        ax_p1.axis("off")
         teks_hal1 = "\n".join([
             "LAPORAN LENGKAP APLIKASI ANALISIS SISTEM AKUNTANSI (SIA-ANALYZER PRO)",
             "=" * 82,
@@ -150,35 +192,46 @@ def bangun_semua_pdf_bytes(df_audit_full, df_gl_rekap, df_sop_skor, total_skor_s
             f"   - Total Mutasi Debit Posted  : Rp {df_gl_rekap['Total_Mutasi_Debit'].sum():,.2f}",
             f"   - Total Mutasi Kredit Posted : Rp {df_gl_rekap['Total_Mutasi_Kredit'].sum():,.2f}",
         ])
-        ax_p1.text(0.04, 0.94, teks_hal1, transform=ax_p1.transAxes, fontsize=10, va='top', family='monospace')
-        pdf.savefig(fig_p1, bbox_inches='tight')
+        ax_p1.text(0.04, 0.94, teks_hal1, transform=ax_p1.transAxes, fontsize=10, va="top", family="monospace")
+        pdf.savefig(fig_p1, bbox_inches="tight")
         plt.close(fig_p1)
 
         fig_p2, (ax_g1, ax_g2) = plt.subplots(1, 2, figsize=(11, 5.0))
-        rekap_kanal = df_audit_full.groupby('Kanal_Jurnal')['Nominal_Transaksi'].sum() / 1e6
-        ax_g1.bar(rekap_kanal.index, rekap_kanal.values, color='#1d4ed8', width=0.5)
-        ax_g1.set_title("Total Nilai Transaksi per Kanal Jurnal (Juta Rp)", fontsize=10, fontweight='bold')
-        ax_g1.tick_params(axis='x', rotation=20, labelsize=8)
+        rekap_kanal = df_audit_full.groupby("Kanal_Jurnal")["Nominal_Transaksi"].sum() / 1e6
+        ax_g1.bar(rekap_kanal.index, rekap_kanal.values, color="#1d4ed8", width=0.5)
+        ax_g1.set_title("Total Nilai Transaksi per Kanal Jurnal (Juta Rp)", fontsize=10, fontweight="bold")
+        ax_g1.tick_params(axis="x", rotation=20, labelsize=8)
 
-        ax_g2.barh(df_sop_skor['Aspek_SOP'], df_sop_skor['Nilai_Tertimbang'], color='#0d9488', height=0.55)
+        ax_g2.barh(df_sop_skor["Aspek_SOP"], df_sop_skor["Nilai_Tertimbang"], color="#0d9488", height=0.55)
         ax_g2.invert_yaxis()
-        ax_g2.set_title("Kontribusi Nilai Tertimbang 7 Aspek SOP", fontsize=10, fontweight='bold')
-        ax_g2.tick_params(axis='y', labelsize=8)
+        ax_g2.set_title("Kontribusi Nilai Tertimbang 7 Aspek SOP", fontsize=10, fontweight="bold")
+        ax_g2.tick_params(axis="y", labelsize=8)
         plt.tight_layout()
-        pdf.savefig(fig_p2, bbox_inches='tight')
+        pdf.savefig(fig_p2, bbox_inches="tight")
         plt.close(fig_p2)
     return buffer_pdf.getvalue()
 
-st.title("📊 Aplikasi Analisis Sistem Akuntansi (SIA-Analyzer Pro)")
-st.markdown(f"**Versi Mesin Audit:** `v{ENGINE_VERSION}` | **Arsitektur Data:** Penyimpanan Persisten Terisolasi (*Non-Destructive*)")
+# Render Hero Banner Header Profesional
+st.markdown(f"""
+<div class="hero-sia">
+    <h1>📊 SIA-Analyzer Pro — Aplikasi Analisis Sistem Akuntansi</h1>
+    <p>Platform Audit Pengendalian Internal, Validasi Double-Entry, Pembukuan Buku Besar & Evaluasi 7 Aspek SOP</p>
+    <div>
+        <span class="hero-badge">Mesin Audit v{ENGINE_VERSION}</span>
+        <span class="hero-badge">Responsif Multi-Perangkat</span>
+        <span class="hero-badge">Mode Tahan Jaringan Tidak Stabil (Cached)</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
+# Sidebar Parameter Kontrol Internal & Penilaian 7 Aspek SOP
 st.sidebar.header("⚙️ Parameter Kontrol & SOP")
 batas_nominal = st.sidebar.number_input("Ambang Batas Nominal Tinggi (Rp)", min_value=1000000, value=50000000, step=5000000)
 jam_mulai = st.sidebar.text_input("Jam Kerja Mulai (HH:MM)", value="08:00")
 jam_selesai = st.sidebar.text_input("Jam Kerja Selesai (HH:MM)", value="17:00")
 
 st.sidebar.divider()
-st.sidebar.subheader("📋 Penilaian Cepat 7 Aspek SOP")
+st.sidebar.subheader("📋 Penilaian 7 Aspek Kelayakan SOP")
 aspek_sop_global = [
     ("1. Pencatatan (COA & Double-Entry)", 15, st.sidebar.slider("Skor Pencatatan", 1.0, 5.0, 4.5, 0.5)),
     ("2. Otorisasi (Persetujuan Berjenjang)", 15, st.sidebar.slider("Skor Otorisasi", 1.0, 5.0, 4.0, 0.5)),
@@ -188,32 +241,35 @@ aspek_sop_global = [
     ("6. Pelaporan (Cutoff & Neraca)", 10, st.sidebar.slider("Skor Pelaporan", 1.0, 5.0, 4.5, 0.5)),
     ("7. Keamanan Data (Backup & SHA-256)", 10, st.sidebar.slider("Skor Keamanan Data", 1.0, 5.0, 5.0, 0.5))
 ]
-df_sop_ui = pd.DataFrame([{"Aspek_SOP": a, "Bobot_%": b, "Skor": s, "Nilai_Tertimbang": (s/5.0)*b} for a, b, s in aspek_sop_global])
-total_skor_ui = df_sop_ui['Nilai_Tertimbang'].sum()
+df_sop_ui = pd.DataFrame([{"Aspek_SOP": a, "Bobot_%": b, "Skor": s, "Nilai_Tertimbang": (s / 5.0) * b} for a, b, s in aspek_sop_global])
+total_skor_ui = float(df_sop_ui["Nilai_Tertimbang"].sum())
 
+# Memuat atau membangkitkan database transaksi aktif secara otomatis
 if os.path.exists(DB_FILE):
     df_db = pd.read_excel(DB_FILE)
 else:
     df_db = bangkitkan_data_baseline_otomatis()
 
-df_hasil_audit, df_gl = proses_audit_dan_buku_besar(df_db, batas_nominal, jam_mulai, jam_selesai)
-df_stat_ui = df_hasil_audit[['Nominal_Transaksi', 'Nominal_Debit', 'Nominal_Kredit']].describe().reset_index()
+st.session_state["buffer_data_lokal"] = df_db.copy()  # Penyangga memori sesi jika koneksi terputus sesaat
+df_hasil_audit, df_gl = jalankan_audit_tercache(df_db.to_json(orient="split"), batas_nominal, jam_mulai, jam_selesai)
+df_stat_ui = df_hasil_audit[["Nominal_Transaksi", "Nominal_Debit", "Nominal_Kredit"]].describe().reset_index()
 
-# Bilah Tombol Ekspor Global (Cetak PDF Semua & Download Excel Semua)
+# Bilah Unggah Data & Tombol Ekspor Global (Cetak PDF Semua & Download Excel Semua)
 col_top1, col_top2, col_top3 = st.columns([2, 1, 1])
 with col_top1:
     file_upload = st.file_uploader("📤 Unggah / Gabung Data Excel Transaksi (.xlsx)", type=["xlsx"])
     if file_upload is not None:
         df_baru = pd.read_excel(file_upload)
         df_gabung = pd.concat([df_db, df_baru], ignore_index=True)
+        df_gabung["No_Urut"] = range(1, len(df_gabung) + 1)
         df_gabung.to_excel(DB_FILE, index=False)
         catat_audit_trail("User_Web", "Impor & Gabung Data Excel", file_upload.name, f"+{len(df_baru)} Baris")
-        st.success(f"Berhasil menggabungkan {len(df_baru)} transaksi baru!")
+        st.success(f"Berhasil menggabungkan {len(df_baru)} transaksi baru ke database aktif!")
         st.rerun()
 
 with col_top2:
     st.download_button(
-        label="🖨️ Cetak / Unduh PDF Semua",
+        label="🖨️ Cetak PDF Semua",
         data=bangun_semua_pdf_bytes(df_hasil_audit, df_gl, df_sop_ui, total_skor_ui),
         file_name=f"Laporan_Lengkap_Semua_SIA_{datetime.now().strftime('%Y%m%d')}.pdf",
         mime="application/pdf",
@@ -229,13 +285,14 @@ with col_top3:
         use_container_width=True
     )
 
-# Kartu Metrik Utama
+# Kartu Metrik Utama (KPI Dashboard)
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Total Jurnal Diuji", f"{len(df_hasil_audit)} Transaksi")
-m2.metric("Lolos & Terposting (POSTED)", f"{(df_hasil_audit['Status_Workflow']=='DISETUJUI / POSTED').sum()} Jurnal")
-m3.metric("Tertanda Anomali / Ditolak", f"{(df_hasil_audit['Status_Workflow']=='TERTANDA ANOMALI / DITOLAK').sum()} Jurnal")
+m2.metric("Lolos & Terposting (POSTED)", f"{(df_hasil_audit['Status_Workflow'] == 'DISETUJUI / POSTED').sum()} Jurnal")
+m3.metric("Tertanda Anomali / Ditolak", f"{(df_hasil_audit['Status_Workflow'] == 'TERTANDA ANOMALI / DITOLAK').sum()} Jurnal")
 m4.metric("Skor Kelayakan 7 Aspek SOP", f"{total_skor_ui:.2f} / 100")
 
+# Navigasi Tab Utama Aplikasi
 tab1, tab2, tab3, tab4 = st.tabs([
     "🔍 1. Manajemen Data (Cari, Filter, Ceklis, Edit, Hapus)",
     "📒 2. Buku Besar (General Ledger Posted)",
@@ -246,20 +303,20 @@ tab1, tab2, tab3, tab4 = st.tabs([
 with tab1:
     st.subheader("Manajemen & Audit Register Transaksi Interaktif")
     c_cari, c_filter_wf, c_filter_kanal = st.columns([2, 1.5, 1.5])
-    kata_kunci = c_cari.text_input("🔎 Pencarian Cepat (No. Bukti, Uraian, Mitra, Maker)", placeholder="Ketik kata kunci...")
-    opsi_wf = df_hasil_audit['Status_Workflow'].unique().tolist()
+    kata_kunci = c_cari.text_input("🔎 Pencarian Cepat (No. Bukti, Uraian, Mitra, Maker)", placeholder="Ketik kata kunci pencarian...")
+    opsi_wf = df_hasil_audit["Status_Workflow"].unique().tolist()
     pilih_wf = c_filter_wf.multiselect("Filter Status Workflow", opsi_wf, default=opsi_wf)
-    opsi_kanal = df_hasil_audit['Kanal_Jurnal'].unique().tolist()
+    opsi_kanal = df_hasil_audit["Kanal_Jurnal"].unique().tolist()
     pilih_kanal = c_filter_kanal.multiselect("Filter Kanal Jurnal", opsi_kanal, default=opsi_kanal)
 
-    mask = df_hasil_audit['Status_Workflow'].isin(pilih_wf) & df_hasil_audit['Kanal_Jurnal'].isin(pilih_kanal)
+    mask = df_hasil_audit["Status_Workflow"].isin(pilih_wf) & df_hasil_audit["Kanal_Jurnal"].isin(pilih_kanal)
     if kata_kunci.strip():
         q = kata_kunci.strip().lower()
         mask = mask & (
-            df_hasil_audit['No_Dokumen_Bukti'].astype(str).str.lower().str.contains(q) |
-            df_hasil_audit['Uraian_Kegiatan_Penertiban'].astype(str).str.lower().str.contains(q) |
-            df_hasil_audit['Pihak_Ketiga'].astype(str).str.lower().str.contains(q) |
-            df_hasil_audit['Pembuat_Dokumen_Maker'].astype(str).str.lower().str.contains(q)
+            df_hasil_audit["No_Dokumen_Bukti"].astype(str).str.lower().str.contains(q) |
+            df_hasil_audit["Uraian_Kegiatan_Penertiban"].astype(str).str.lower().str.contains(q) |
+            df_hasil_audit["Pihak_Ketiga"].astype(str).str.lower().str.contains(q) |
+            df_hasil_audit["Pembuat_Dokumen_Maker"].astype(str).str.lower().str.contains(q)
         )
     df_tampil = df_hasil_audit[mask].copy()
 
@@ -332,7 +389,6 @@ with tab3:
     st.subheader("Analisis Statistik Deskriptif, Distribusi & Visualisasi Profesional")
     st.dataframe(df_stat_ui, use_container_width=True, hide_index=True)
 
-    # Membuat visualisasi statistik elegan 2-panel langsung di Streamlit
     fig_st, (ax_st1, ax_st2) = plt.subplots(1, 2, figsize=(12, 4.3))
     rekap_k = df_hasil_audit.groupby("Kanal_Jurnal")["Nominal_Transaksi"].sum() / 1e6
     bars_st = ax_st1.bar(rekap_k.index, rekap_k.values, color=["#1d4ed8", "#0d9488", "#0284c7", "#6366f1"][:len(rekap_k)], width=0.52)
@@ -340,28 +396,28 @@ with tab3:
     ax_st1.set_ylabel("Juta Rupiah", fontsize=8.5)
     ax_st1.tick_params(axis="x", rotation=18, labelsize=8)
     for b in bars_st:
-        ax_st1.text(b.get_x() + b.get_width()/2, b.get_height() + 1.0, f"Rp {b.get_height():.1f} Jt", ha="center", fontsize=8)
+        ax_st1.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.8, f"Rp {b.get_height():.1f} Jt", ha="center", fontsize=8)
 
     rekap_wf = df_hasil_audit["Status_Workflow"].value_counts()
     ax_st2.pie(rekap_wf.values, labels=rekap_wf.index, autopct="%1.1f%%", startangle=140,
                colors=["#059669", "#e11d48", "#2563eb"][:len(rekap_wf)],
-               wedgeprops=dict(width=0.45, edgecolor="white"), textprops={"fontsize": 8})
-    ax_st2.set_title("Proporsi Status Workflow & Kepatuhan Kontrol", fontsize=10, fontweight="bold")
+               wedgeprops=dict(width=0.45, edgecolor="white"), textprops={"fontsize": 8.5})
+    ax_st2.set_title("Proporsi Status Workflow Hasil Audit", fontsize=10, fontweight="bold")
     plt.tight_layout()
     st.pyplot(fig_st)
     plt.close(fig_st)
 
-    st.markdown("#### Rekapitulasi Konsentrasi Pihak Ketiga (Vendor / Mitra)")
+    st.markdown("#### Konsentrasi Transaksi per Pihak Ketiga (Vendor / Mitra)")
     df_mitra_ui = df_hasil_audit.groupby("Pihak_Ketiga", as_index=False).agg(
-        Frekuensi=("No_Urut", "count"),
+        Jumlah_Transaksi=("No_Urut", "count"),
         Total_Nilai_Rp=("Nominal_Transaksi", "sum"),
         Rata_Rata_Rp=("Nominal_Transaksi", "mean")
     ).sort_values(by="Total_Nilai_Rp", ascending=False)
     st.dataframe(df_mitra_ui, use_container_width=True, hide_index=True)
 
 with tab4:
-    st.subheader("Log Jejak Audit Aktivitas Pengguna (Audit Trail)")
+    st.subheader("Jejak Audit Aktivitas & Perubahan Sistem (Audit Trail)")
     if os.path.exists(AUDIT_LOG_FILE):
         st.dataframe(pd.read_csv(AUDIT_LOG_FILE), use_container_width=True, hide_index=True)
     else:
-        st.info("Belum ada riwayat perubahan data yang tercatat pada sesi ini.")
+        st.info("Belum ada riwayat perubahan manual pada sesi ini. Setiap impor, edit, atau penghapusan akan tercatat otomatis di sini.")
