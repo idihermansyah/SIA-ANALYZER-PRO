@@ -334,22 +334,29 @@ if st.session_state["user_aktif"] is None:
     </div>
     """, unsafe_allow_html=True)
 
-    col_pub, col_auth = st.columns([2.25, 1], gap="large")
+    col_main, col_auth = st.columns([1.85, 1.0], gap="large")
 
-    # Kiri: Hanya Manajemen & Audit Register Transaksi Interaktif (Mode Pratinjau Publik)
-    with col_pub:
-        st.subheader("📋 Manajemen & Audit Register Transaksi Interaktif (Pratinjau Publik)")
-        st.caption("Sebelum login, halaman utama menampilkan pratinjau register transaksi interaktif. Masuk (Login) atau Daftar Gratis (Rp 0) di panel kanan untuk mengelola ruang kerja transaksi pribadi Anda.")
-
-        p_cari, p_wf, p_kanal = st.columns([1.2, 1, 1])
+    # Kiri: Hanya menampilkan Manajemen & Audit Register Transaksi Interaktif
+    with col_main:
+        st.subheader("📋 Manajemen & Audit Register Transaksi Interaktif")
+        p_cari, p_wf, p_kanal = st.columns([1.15, 1.05, 1.05])
         with p_cari:
             q_pub = st.text_input("🔍 Pencarian Transaksi", placeholder="Cari No. Jurnal, Dokumen, Uraian...", key="q_pub")
+            st.caption("Ketik kata kunci dokumen, uraian kegiatan, atau nomor jurnal untuk menyaring seketika.")
         with p_wf:
-            opsi_wf_pub = sorted(df_transaksi_all["Status_Workflow"].dropna().unique().tolist())
-            pilih_wf_pub = st.multiselect("✅ Filter Status Workflow (Ceklist)", opsi_wf_pub, default=opsi_wf_pub, key="wf_pub")
+            with st.expander("✅ Filter Status Workflow (Ceklist)", expanded=True):
+                opsi_wf_pub = sorted(df_transaksi_all["Status_Workflow"].dropna().unique().tolist())
+                pilih_wf_pub = [
+                    st_item for st_item in opsi_wf_pub
+                    if st.checkbox(st_item, value=True, key=f"chk_wf_pub_{st_item}")
+                ]
         with p_kanal:
-            opsi_kn_pub = sorted(df_transaksi_all["Kanal_Jurnal"].dropna().unique().tolist())
-            pilih_kn_pub = st.multiselect("🗂️ Filter Kanal Jurnal (Ceklist)", opsi_kn_pub, default=opsi_kn_pub, key="kn_pub")
+            with st.expander("🗂️ Filter Kanal Jurnal (Ceklist)", expanded=True):
+                opsi_kn_pub = sorted(df_transaksi_all["Kanal_Jurnal"].dropna().unique().tolist())
+                pilih_kn_pub = [
+                    kn_item for kn_item in opsi_kn_pub
+                    if st.checkbox(kn_item, value=True, key=f"chk_kn_pub_{kn_item}")
+                ]
 
         df_pub_view = df_transaksi_all[
             df_transaksi_all["Status_Workflow"].isin(pilih_wf_pub) &
@@ -559,15 +566,24 @@ with tabs_utama[0]:
 
     st.divider()
     st.subheader("🔍 Filter, Pencarian, Ceklis, Edit & Hapus Register Transaksi")
-    f1, f2, f3 = st.columns([1.2, 1, 1])
+    f1, f2, f3 = st.columns([1.15, 1.05, 1.05])
     with f1:
         q_tx = st.text_input("🔍 Cari Transaksi", placeholder="No. Jurnal, Dokumen, Uraian...", key="q_tx_login")
+        st.caption("Pencarian instan lintas kolom nomor jurnal, bukti dokumen, unit kerja, dan catatan audit.")
     with f2:
-        wf_list = sorted(df_kerja_user["Status_Workflow"].dropna().unique().tolist()) if len(df_kerja_user) else []
-        pilih_wf = st.multiselect("✅ Filter Status Workflow (Ceklist)", wf_list, default=wf_list, key="wf_login")
+        with st.expander("✅ Filter Status Workflow (Ceklist)", expanded=True):
+            wf_list = sorted(df_kerja_user["Status_Workflow"].dropna().unique().tolist()) if len(df_kerja_user) else []
+            pilih_wf = [
+                wf_item for wf_item in wf_list
+                if st.checkbox(wf_item, value=True, key=f"chk_wf_in_{wf_item}")
+            ]
     with f3:
-        kn_list = sorted(df_kerja_user["Kanal_Jurnal"].dropna().unique().tolist()) if len(df_kerja_user) else []
-        pilih_kn = st.multiselect("🗂️ Filter Kanal Jurnal (Ceklist)", kn_list, default=kn_list, key="kn_login")
+        with st.expander("🗂️ Filter Kanal Jurnal (Ceklist)", expanded=True):
+            kn_list = sorted(df_kerja_user["Kanal_Jurnal"].dropna().unique().tolist()) if len(df_kerja_user) else []
+            pilih_kn = [
+                kn_item for kn_item in kn_list
+                if st.checkbox(kn_item, value=True, key=f"chk_kn_in_{kn_item}")
+            ]
 
     df_tampil = df_kerja_user[
         df_kerja_user["Status_Workflow"].isin(pilih_wf) &
