@@ -1,21 +1,16 @@
-# 📘 PANDUAN LENGKAP: UPLOAD KE GITHUB & SHARE DI STREAMLIT CLOUD
+# PANDUAN LENGKAP UPLOAD KE GITHUB & DEPLOY DI STREAMLIT CLOUD
 
-## Tahap A — Menyiapkan & Mengunggah File ke GitHub
-1. Masuk ke akun **GitHub** Anda di [https://github.com](https://github.com).
-2. Klik tombol **New** (atau tanda **+** di pojok kanan atas $\rightarrow$ **New repository**).
-3. Isi nama repositori, misalnya: `aplikasi-analisis-sistem-akuntansi`, pilih **Public** (atau Private), lalu klik **Create repository**.
-4. Klik tautan **uploading an existing file**.
-5. Buka folder `04_Siap_Upload_Github_Streamlit` di Google Drive Anda, lalu seret (*drag & drop*) **ke-5 file berikut** ke halaman GitHub:
-   - `.gitignore`
-   - `README.md`
-   - `app.py`
-   - `audit_engine.py`
-   - `requirements.txt`
-6. Klik tombol hijau **Commit changes** untuk menyimpan ke-5 file tersebut ke repositori GitHub.
+## Langkah 1: Unggah 5 File Utama ke Repositori GitHub
+1. Buka **https://github.com** dan buat repositori baru (misal: `sia-analyzer-pro`).
+2. Klik **Add file -> Upload files**, lalu unggah **5 file root** dari folder `04_Siap_Upload_Github_Streamlit`:
+   - `app.py` (Wajib)
+   - `audit_engine.py` (Wajib)
+   - `requirements.txt` (Wajib)
+   - `.gitignore` (Disarankan)
+   - `README.md` (Disarankan)
+3. Klik **Commit changes** pada cabang `main`.
 
-## Tahap B — Publikasi & Share di Streamlit Cloud
-1. Buka [https://share.streamlit.io](https://share.streamlit.io) dan login menggunakan akun GitHub Anda (**Continue with GitHub**).
-2. Klik tombol **Create app** / **New app**.
-3. Pilih repositori `aplikasi-analisis-sistem-akuntansi`, pastikan **Branch** = `main`, dan **Main file path** = `app.py`.
-4. Klik **Deploy!** dan tunggu proses instalasi pustaka selesai (~1–2 menit).
-5. Klik tombol **Share** di pojok kanan atas aplikasi Streamlit untuk menyalin tautan publik dan membagikannya ke seluruh perangkat (HP, Tablet, PC).
+## Langkah 2: Tayangkan Online di Streamlit Cloud
+1. Buka **https://share.streamlit.io** dan masuk menggunakan akun GitHub Anda.
+2. Klik **New app**, pilih repositori `sia-analyzer-pro`, Branch `main`, dan isi **Main file path** tepat dengan: `app.py`.
+3. Klik **Deploy!** dan tunggu 1-2 menit hingga aplikasi online dan siap diakses dari HP, tablet, maupun laptop.

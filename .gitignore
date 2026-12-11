@@ -1,5 +1,6 @@
 __pycache__/
 *.py[cod]
+.venv/
+venv/
 .DS_Store
-.env
-backup_otomatis/
+.streamlit/secrets.toml
