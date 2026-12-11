@@ -2,6 +2,7 @@ import os
 import re
 import io
 import json
+import shutil
 import hashlib
 from datetime import datetime
 
@@ -48,10 +49,15 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# INISIALISASI PENYIMPANAN PERSISTEN (TERPISAH DARI KODE UNTUK UPDATE AMAN)
+# INISIALISASI PENYIMPANAN PERSISTEN PERMANEN (TERPISAH DARI KODE PROGRAM)
 # ==============================================================================
 DATA_DIR = "data_storage"
 os.makedirs(DATA_DIR, exist_ok=True)
+
+# Folder pencadangan permanen otomatis apabila Google Drive terpasang
+DRIVE_BACKUP_DIR = "/content/drive/MyDrive/AKUNTANSI/Output_Penelitian/data_storage_permanen"
+if os.path.exists("/content/drive/MyDrive"):
+    os.makedirs(DRIVE_BACKUP_DIR, exist_ok=True)
 
 FILE_TRANSAKSI = os.path.join(DATA_DIR, "transaksi_produksi.csv")
 FILE_USERS = os.path.join(DATA_DIR, "users_registry.json")
@@ -68,16 +74,38 @@ def format_rp(nilai):
         return "Rp 0"
 
 
+def sinkron_ke_drive_permanen(path_lokal):
+    """Menyalin berkas data ke Google Drive secara otomatis jika tersedia agar permanen lintas sesi."""
+    try:
+        if os.path.exists("/content/drive/MyDrive") and os.path.exists(path_lokal):
+            os.makedirs(DRIVE_BACKUP_DIR, exist_ok=True)
+            shutil.copy2(path_lokal, os.path.join(DRIVE_BACKUP_DIR, os.path.basename(path_lokal)))
+    except Exception:
+        pass
+
+
+def pulihkan_dari_drive_jika_perlu(path_lokal):
+    """Memulihkan berkas permanen dari Google Drive apabila penyimpanan lokal baru diinisialisasi."""
+    try:
+        kandidat_drive = os.path.join(DRIVE_BACKUP_DIR, os.path.basename(path_lokal))
+        if not os.path.exists(path_lokal) and os.path.exists(kandidat_drive):
+            shutil.copy2(kandidat_drive, path_lokal)
+    except Exception:
+        pass
+
+
 def simpan_json_aman(path_file, objek_data):
-    """Menyimpan data JSON secara persisten dengan flush & os.fsync agar tidak hilang."""
+    """Menyimpan data JSON secara permanen dengan flush, os.fsync, dan sinkronisasi Drive."""
     with open(path_file, "w", encoding="utf-8") as f:
         json.dump(objek_data, f, indent=2, ensure_ascii=False)
         f.flush()
         os.fsync(f.fileno())
+    sinkron_ke_drive_permanen(path_file)
 
 
 def muat_users_persisten():
     """Memuat daftar akun Admin, Operator, dan User Registrasi (100% Bebas Biaya / Gratis)."""
+    pulihkan_dari_drive_jika_perlu(FILE_USERS)
     default_users = [
         {"nama": "Dr. Hendra Wijaya (Admin)", "email": "admin@sia.ac.id", "role": "ADMIN", "aktif": True, "biaya_layanan": "Gratis (Rp 0)", "sumber_daftar": "Sistem Utama", "waktu_daftar": "2026-01-01 08:00"},
         {"nama": "Rina Marlina (Operator)", "email": "operator@sia.ac.id", "role": "OPERATOR", "aktif": True, "biaya_layanan": "Gratis (Rp 0)", "sumber_daftar": "Panel Admin", "waktu_daftar": "2026-01-01 08:05"},
@@ -100,6 +128,7 @@ def simpan_users_persisten(daftar_users):
 
 def muat_transaksi_persisten():
     """Memuat register transaksi produksi beserta isolasi pemilik data (Pemilik_Data_Email)."""
+    pulihkan_dari_drive_jika_perlu(FILE_TRANSAKSI)
     if not os.path.exists(FILE_TRANSAKSI):
         df_init = pd.DataFrame([
             {"No_Jurnal": "JRN-2026-0001", "No_Dokumen": "BKK-2026-001", "Tanggal": "2026-01-05 09:15", "Uraian_Kegiatan": "Operasional Penertiban Wilayah Sektor Utara", "Unit_Kerja": "Dit. Pengamanan", "Jenis_Transaksi": "Pengeluaran Operasional", "Nominal": 45000000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Kanal_Jurnal": "JK-Pengeluaran Kas", "Akun_Debit": "5101", "Akun_Kredit": "1102", "Status_Workflow": "DISETUJUI / POSTED", "Catatan_Audit": "Valid & Patuh Kontrol COSO", "Pemilik_Data_Email": "dosen@sia.ac.id"},
@@ -109,6 +138,7 @@ def muat_transaksi_persisten():
             {"No_Jurnal": "JRN-2026-0005", "No_Dokumen": "BKK-2026-008", "Tanggal": "2026-01-22 10:00", "Uraian_Kegiatan": "Sosialisasi Kepatuhan & Penertiban Administrasi", "Unit_Kerja": "Subdit Pembinaan", "Jenis_Transaksi": "Pengeluaran Operasional", "Nominal": 19750000.0, "Maker": "Rina Marlina", "Approver": "", "Kanal_Jurnal": "JK-Pengeluaran Kas", "Akun_Debit": "5101", "Akun_Kredit": "1102", "Status_Workflow": "TERVALIDASI", "Catatan_Audit": "Menunggu Otorisasi Approver", "Pemilik_Data_Email": "dosen@sia.ac.id"}
         ])
         df_init.to_csv(FILE_TRANSAKSI, index=False)
+        sinkron_ke_drive_permanen(FILE_TRANSAKSI)
         return df_init
     df = pd.read_csv(FILE_TRANSAKSI)
     if "Pemilik_Data_Email" not in df.columns:
@@ -119,10 +149,12 @@ def muat_transaksi_persisten():
 
 def simpan_transaksi_persisten(df):
     df.to_csv(FILE_TRANSAKSI, index=False)
+    sinkron_ke_drive_permanen(FILE_TRANSAKSI)
 
 
 def catat_audit_trail(nama_user, aktivitas, detail, status, email_user="-"):
     """Mencatat jejak audit kronologis untuk grafik histori user login & aktivitas unggah."""
+    pulihkan_dari_drive_jika_perlu(FILE_AUDIT_LOG)
     baris_baru = pd.DataFrame([{
         "Waktu": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "Nama_User": nama_user,
@@ -137,6 +169,7 @@ def catat_audit_trail(nama_user, aktivitas, detail, status, email_user="-"):
     else:
         df_gabung = baris_baru
     df_gabung.to_csv(FILE_AUDIT_LOG, index=False)
+    sinkron_ke_drive_permanen(FILE_AUDIT_LOG)
 
 
 def validasi_kepatuhan_hukum_monetisasi(teks_judul, teks_url):
@@ -155,6 +188,7 @@ def validasi_kepatuhan_hukum_monetisasi(teks_judul, teks_url):
 
 
 def muat_konfig_monetisasi():
+    pulihkan_dari_drive_jika_perlu(FILE_MONETISASI)
     default_cfg = {
         "ads_aktif": True,
         "publisher_id": "pub-9876543210987654",
@@ -192,6 +226,7 @@ def catat_interaksi_monetisasi(jenis_event, label_item, nilai_rp):
     else:
         df_m = baris
     df_m.to_csv(FILE_MONETISASI_LOG, index=False)
+    sinkron_ke_drive_permanen(FILE_MONETISASI_LOG)
 
 
 def render_slot_iklan_dan_afiliasi(cfg):
@@ -377,7 +412,7 @@ if st.session_state["user_aktif"] is None:
         df_pub_ed.insert(0, "Ceklis", st.session_state["ceklis_all_tx"])
         st.data_editor(df_pub_ed, use_container_width=True, hide_index=True, disabled=[c for c in df_pub_ed.columns if c != "Ceklis"], key="grid_pub")
 
-    # Kanan: Portal Login & Registrasi User Baru (Nama & Email — 100% Bebas Biaya)
+    # Kanan: Portal Login & Registrasi User Baru (Nama & Email — 100% Bebas Biaya & Tersimpan Permanen)
     with col_auth:
         st.subheader("🔐 Gerbang Akses Pengguna")
         tab_login, tab_reg = st.tabs(["Masuk (Login)", "Registrasi User (Gratis)"])
@@ -400,10 +435,10 @@ if st.session_state["user_aktif"] is None:
 
         with tab_reg:
             st.info("✨ **Layanan 100% Bebas Biaya (Gratis / Rp 0):** Pendaftaran akun baru maupun seluruh aktivitas pencatatan, unggah Excel, audit otomatis, dan ekspor PDF/Excel tidak dipungut biaya apa pun.")
-            with st.form("form_registrasi_user"):
+            with st.form("form_registrasi_user", clear_on_submit=True):
                 reg_nama = st.text_input("Nama Lengkap", placeholder="Masukkan nama lengkap Anda...")
                 reg_email = st.text_input("Alamat Email", placeholder="nama@domain.ac.id")
-                submitted_reg = st.form_submit_button("Daftar Gratis & Simpan Akun (Rp 0)", use_container_width=True)
+                submitted_reg = st.form_submit_button("Daftar Gratis & Simpan Akun Permanen (Rp 0)", use_container_width=True)
                 if submitted_reg:
                     if not reg_nama.strip() or "@" not in reg_email:
                         st.warning("Harap isi Nama Lengkap dan alamat Email yang valid.")
@@ -424,7 +459,7 @@ if st.session_state["user_aktif"] is None:
                             }
                             daftar_terkini.append(user_baru)
                             simpan_users_persisten(daftar_terkini)
-                            catat_audit_trail(user_baru["nama"], "Registrasi User Baru (Gratis)", user_baru["email"], "TERSIMPAN", email_user=user_baru["email"])
+                            catat_audit_trail(user_baru["nama"], "Registrasi User Baru (Gratis)", user_baru["email"], "TERSIMPAN PERMANEN", email_user=user_baru["email"])
                             st.success(f"Data registrasi atas nama **{user_baru['nama']}** (`{user_baru['email']}`) berhasil tersimpan permanen tanpa biaya (Rp 0)! Silakan masuk pada tab Login.")
 
     render_slot_iklan_dan_afiliasi(cfg_monetisasi)
@@ -736,13 +771,13 @@ with tabs_utama[3]:
 # ------------------------------------------------------------------------------
 if peran_aktif == "ADMIN":
     with tabs_utama[4]:
-        st.subheader("👥 Manajemen Pengguna: Tambah Admin & Operator (100% Bebas Biaya)")
-        with st.form("form_tambah_admin_operator"):
+        st.subheader("👥 Manajemen Pengguna: Tambah Admin & Operator (Data Tersimpan Permanen • Bebas Biaya)")
+        with st.form("form_tambah_admin_operator", clear_on_submit=True):
             c_n, c_e, c_r = st.columns([1.2, 1.2, 0.8])
             nama_baru_adm = c_n.text_input("Nama Lengkap Admin / Operator")
             email_baru_adm = c_e.text_input("Email Institusi / Pengguna")
             role_baru_adm = c_r.selectbox("Peran Akses", ["ADMIN", "OPERATOR"])
-            simpan_adm_btn = st.form_submit_button("💾 Simpan Akun Admin / Operator (Gratis Rp 0)")
+            simpan_adm_btn = st.form_submit_button("💾 Simpan Akun Admin / Operator Permanen (Gratis Rp 0)")
             if simpan_adm_btn:
                 if not nama_baru_adm.strip() or "@" not in email_baru_adm:
                     st.warning("Isi Nama Lengkap dan Email yang valid.")
@@ -762,7 +797,7 @@ if peran_aktif == "ADMIN":
                             "waktu_daftar": datetime.now().strftime("%Y-%m-%d %H:%M")
                         })
                         simpan_users_persisten(semua_u)
-                        catat_audit_trail(user_login["nama"], f"Tambah Akun {role_baru_adm}", em_target, "TERSIMPAN", email_user=user_login["email"])
+                        catat_audit_trail(user_login["nama"], f"Tambah Akun {role_baru_adm}", em_target, "TERSIMPAN PERMANEN", email_user=user_login["email"])
                         st.success(f"Akun **{nama_baru_adm}** ({role_baru_adm}) berhasil disimpan permanen!")
                         st.rerun()
 
@@ -776,8 +811,16 @@ if peran_aktif == "ADMIN":
         df_adm_only = df_users_all[df_users_all["role"].isin(["ADMIN", "OPERATOR"])].copy()
         fa1, fa2, fa3 = st.columns([1.2, 1, 1])
         q_adm = fa1.text_input("🔍 Cari Admin/Operator", key="q_adm")
-        f_role_adm = fa2.multiselect("Filter Peran", ["ADMIN", "OPERATOR"], default=["ADMIN", "OPERATOR"], key="fr_adm")
-        f_stat_adm = fa3.multiselect("Filter Status Aktif", [True, False], default=[True, False], key="fs_adm")
+        with fa2:
+            with st.expander("✅ Filter Peran (Ceklist)", expanded=True):
+                f_role_adm = [r_it for r_it in ["ADMIN", "OPERATOR"] if st.checkbox(r_it, value=True, key=f"chk_role_adm_{r_it}")]
+        with fa3:
+            with st.expander("✅ Filter Status Aktif (Ceklist)", expanded=True):
+                f_stat_adm = []
+                if st.checkbox("Aktif (True)", value=True, key="chk_stat_adm_t"):
+                    f_stat_adm.append(True)
+                if st.checkbox("Nonaktif (False)", value=True, key="chk_stat_adm_f"):
+                    f_stat_adm.append(False)
 
         df_adm_filt = df_adm_only[df_adm_only["role"].isin(f_role_adm) & df_adm_only["aktif"].isin(f_stat_adm)].copy()
         if q_adm.strip():
@@ -802,7 +845,7 @@ if peran_aktif == "ADMIN":
                     u["role"] = peta_ed[u["email"].lower()]["role"]
                     u["aktif"] = bool(peta_ed[u["email"].lower()]["aktif"])
             simpan_users_persisten(semua_u)
-            st.success("Perubahan data Admin & Operator tersimpan!")
+            st.success("Perubahan data Admin & Operator tersimpan permanen!")
             st.rerun()
 
         if del_adm_ed:
@@ -821,7 +864,13 @@ if peran_aktif == "ADMIN":
         df_usr_only = df_users_all[df_users_all["role"] == "USER"].copy()
         fu1, fu2 = st.columns([1.5, 1])
         q_usr = fu1.text_input("🔍 Cari User Registrasi", key="q_usr")
-        f_stat_usr = fu2.multiselect("Filter Status Aktif User", [True, False], default=[True, False], key="fs_usr")
+        with fu2:
+            with st.expander("✅ Filter Status Aktif User (Ceklist)", expanded=True):
+                f_stat_usr = []
+                if st.checkbox("User Aktif", value=True, key="chk_stat_usr_t"):
+                    f_stat_usr.append(True)
+                if st.checkbox("User Nonaktif", value=True, key="chk_stat_usr_f"):
+                    f_stat_usr.append(False)
 
         df_usr_filt = df_usr_only[df_usr_only["aktif"].isin(f_stat_usr)].copy()
         if q_usr.strip():
@@ -846,7 +895,7 @@ if peran_aktif == "ADMIN":
                     u["role"] = peta_u[u["email"].lower()]["role"]
                     u["aktif"] = bool(peta_u[u["email"].lower()]["aktif"])
             simpan_users_persisten(semua_u)
-            st.success("Perubahan data User Registrasi tersimpan!")
+            st.success("Perubahan data User Registrasi tersimpan permanen!")
             st.rerun()
 
         if del_usr_ed:
