@@ -399,9 +399,7 @@ if "user_login" not in st.session_state or st.session_state["user_login"] is Non
                         st.rerun()
                     else:
                         st.error("Email atau kata sandi tidak valid / akun nonaktif.")
-            st.caption("Akun Demo Uji Coba:  
-• **Admin**: `admin@sia.ac.id` / `admin123`  
-• **Operator**: `operator@sia.ac.id` / `operator123`")
+            st.caption("Akun Demo Uji Coba:  \n• **Admin**: `admin@sia.ac.id` / `admin123`  \n• **Operator**: `operator@sia.ac.id` / `operator123`")
 
         with tab_reg:
             with st.form("form_registrasi_user"):
@@ -441,8 +439,7 @@ nama_aktor_aktif = user_login["nama"]
 # Sidebar Profil & Isolasi Ruang Kerja Individu
 with st.sidebar:
     st.markdown(f"### 👤 {user_login['nama']}")
-    st.caption(f"Email: `{user_login['email']}`  
-Peran: **{user_login['role']}**")
+    st.caption(f"Email: `{user_login['email']}`  \nPeran: **{user_login['role']}**")
     mode_ruang_kerja = "Individu Pribadi (Terisolasi)"
     if user_login["role"] == "ADMIN":
         mode_ruang_kerja = st.radio(
@@ -731,16 +728,11 @@ if user_login["role"] == "ADMIN":
     with tabs_utama[5]:
         st.subheader("💰 Pengaturan Monetisasi Web: Iklan (Google AdSense CPM/CPC) & Afiliasi Taat Hukum")
         st.info(
-            "⚖️ **Landasan Kepatuhan Hukum Monetisasi Web di Indonesia:**
-"
-            "1. **UUD NRI 1945 (Pasal 28D & Pasal 33)**: Menjamin kepastian hukum dan penyelenggaraan usaha ekonomi digital yang jujur serta berkeadilan.
-"
-            "2. **UU No. 1 Tahun 2024 (Perubahan Kedua UU ITE) & Permenkominfo**: Melarang keras muatan perjudian daring (*judol*), penipuan siber, dan konten melanggar kesusilaan.
-"
-            "3. **UU No. 27 Tahun 2022 (UU Pelindungan Data Pribadi / PDP)**: Pencatatan impresi iklan publik dilakukan secara anonim tanpa menjual/membocorkan data pribadi user.
-"
-            "4. **UU No. 8 Tahun 1999 (UU Perlindungan Konsumen) & Etika Pariwara Indonesia (EPI)**: Setiap slot iklan dan tautan afiliasi wajib diberi label transparan (*Iklan Bersponsor / Tautan Afiliasi*).
-"
+            "⚖️ **Landasan Kepatuhan Hukum Monetisasi Web di Indonesia:**\n"
+            "1. **UUD NRI 1945 (Pasal 28D & Pasal 33)**: Menjamin kepastian hukum dan penyelenggaraan usaha ekonomi digital yang jujur serta berkeadilan.\n"
+            "2. **UU No. 1 Tahun 2024 (Perubahan Kedua UU ITE) & Permenkominfo**: Melarang keras muatan perjudian daring (*judol*), penipuan siber, dan konten melanggar kesusilaan.\n"
+            "3. **UU No. 27 Tahun 2022 (UU Pelindungan Data Pribadi / PDP)**: Pencatatan impresi iklan publik dilakukan secara anonim tanpa menjual/membocorkan data pribadi user.\n"
+            "4. **UU No. 8 Tahun 1999 (UU Perlindungan Konsumen) & Etika Pariwara Indonesia (EPI)**: Setiap slot iklan dan tautan afiliasi wajib diberi label transparan (*Iklan Bersponsor / Tautan Afiliasi*).\n"
             "5. **PP No. 80 Tahun 2019 (PMSE) & UU Harmonisasi Peraturan Perpajakan (UU HPP)**: Pendapatan dari AdSense dan Komisi Afiliasi dicatat sebagai objek penghasilan usaha digital yang taat pajak."
         )
         with st.form("form_konfigurasi_monetisasi"):
