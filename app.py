@@ -299,12 +299,12 @@ def render_panel_monetisasi_web(cfg_mon, email_pengunjung="publik"):
                     continue
                 est_komisi = float(prod.get("harga_rp", 0)) * (float(prod.get("komisi_persen", 0)) / 100.0)
                 ac1, ac2 = st.columns([2.4, 1.0])
-                ac1.markdown(
-                    f"**{prod['judul']}**  
-"
-                    f"<span style='font-size:0.76rem; color:#475569;'>Mitra: {prod['mitra']} • Harga: Rp {prod['harga_rp']:,.0f} • Komisi Afiliasi: {prod['komisi_persen']}% • <em>Disclosure: Tautan Afiliasi Resmi</em></span>",
-                    unsafe_allow_html=True
+                baris_info_aff = (
+                    f"**{prod['judul']}**  \n"
+                    f"<span style='font-size:0.76rem; color:#475569;'>Mitra: {prod['mitra']} • Harga: Rp {prod['harga_rp']:,.0f} • "
+                    f"Komisi Afiliasi: {prod['komisi_persen']}% • <em>Disclosure: Tautan Afiliasi Resmi</em></span>"
                 )
+                ac1.markdown(baris_info_aff, unsafe_allow_html=True)
                 if ac2.button(f"🛒 Cek Produk ({prod['kode']})", key=f"aff_{email_pengunjung}_{idx_a}", use_container_width=True):
                     catat_event_monetisasi("Afiliasi (Affiliate)", prod["kode"], prod["judul"], est_komisi, email_pengunjung)
                     st.info(f"Tautan afiliasi dibuka: `{prod['url']}` (Potensi komisi: Rp {est_komisi:,.0f})")
