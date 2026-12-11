@@ -149,6 +149,47 @@ def catat_audit_trail(aktor, aktivitas, objek, hasil):
     else:
         baris_log.to_csv(AUDIT_LOG_FILE, index=False)
 
+def bangun_template_gabung_excel_bytes():
+    """Membangun file template Excel (.xlsx) baku dengan panduan kolom & kode COA yang sah."""
+    buffer_tpl = io.BytesIO()
+    df_contoh_tpl = pd.DataFrame([{
+        "No_Dokumen_Bukti": "BKK-DIRPAM-2026-101",
+        "Jenis_Dokumen_Sumber": "BKK",
+        "Kanal_Jurnal": "JK-Pengeluaran Kas",
+        "Tipe_Jurnal": "NORMAL",
+        "Tanggal_Kegiatan": "2026-01-28",
+        "Tanggal_Dokumen_Dasar": "2026-01-28",
+        "Waktu_Input": "10:30",
+        "Uraian_Kegiatan_Penertiban": "Contoh: Patroli Pengamanan Zona Pelabuhan",
+        "Pihak_Ketiga": "PT Mitra Garda Nusantara",
+        "Unit_Pelaksana": "Direktorat Pengamanan",
+        "Kode_Akun_Debit": "5101",
+        "Nama_Akun_Debit": "Beban Operasional Lapangan",
+        "Nominal_Debit": 15000000.0,
+        "Kode_Akun_Kredit": "1102",
+        "Nama_Akun_Kredit": "Bank Operasional",
+        "Nominal_Kredit": 15000000.0,
+        "Nominal_Transaksi": 15000000.0,
+        "Nominal_Dokumen_Dasar": 15000000.0,
+        "Status_Lampiran_Bukti": "TERVERIFIKASI (PDF/SCAN)",
+        "Pembuat_Dokumen_Maker": "Andi Pratama, S.Ak (Staf)",
+        "Pejabat_Penyetuju_Approver": "Drs. Hendra Wijaya, M.Si (Kabag)"
+    }])
+    df_petunjuk_tpl = pd.DataFrame([
+        {"Kolom": "No_Dokumen_Bukti", "Aturan_Pengisian": "Wajib unik (tidak boleh duplikat), misal: BKK-DIRPAM-2026-101"},
+        {"Kolom": "Jenis_Dokumen_Sumber", "Aturan_Pengisian": "Pilih salah satu: BKK, BKM, INV, KWITANSI, NOTA, BERITA_ACARA"},
+        {"Kolom": "Kanal_Jurnal", "Aturan_Pengisian": "JK-Pengeluaran Kas, JK-Penerimaan Kas, JK-Pembelian, atau Jurnal Umum"},
+        {"Kolom": "Tanggal_Kegiatan", "Aturan_Pengisian": "Format ISO YYYY-MM-DD (harus >= 2026-01-01 agar tidak ditolak cut-off)"},
+        {"Kolom": "Waktu_Input", "Aturan_Pengisian": "Format HH:MM dalam jam kerja normal (08:00 s/d 17:00)"},
+        {"Kolom": "Kode_Akun_Debit / Kredit", "Aturan_Pengisian": "1101 (Kas), 1102 (Bank), 1103 (Piutang), 1201 (Peralatan), 2101 (Utang), 3101 (Ekuitas), 4101 (Pendapatan), 5101 (Beban Ops), 5102 (Beban Penertiban)"},
+        {"Kolom": "Nominal_Debit & Kredit", "Aturan_Pengisian": "Wajib seimbang (Nominal_Debit == Nominal_Kredit == Nominal_Transaksi)"},
+        {"Kolom": "Maker & Approver", "Aturan_Pengisian": "Pejabat_Penyetuju_Approver wajib terisi dan tidak boleh sama dengan Maker"}
+    ])
+    with pd.ExcelWriter(buffer_tpl, engine="openpyxl") as writer:
+        df_contoh_tpl.to_excel(writer, sheet_name="Template_Input_Transaksi", index=False)
+        df_petunjuk_tpl.to_excel(writer, sheet_name="Petunjuk_Pengisian_Kolom", index=False)
+    return buffer_tpl.getvalue()
+
 def bangun_semua_excel_bytes(df_mentah, df_audit_full, df_gl_rekap, df_sop_skor, df_stat_ringkas):
     """Membangun berkas Excel multi-sheet lengkap untuk seluruh hasil analisis."""
     buffer_excel = io.BytesIO()
@@ -237,37 +278,85 @@ aspek_sop_global = [
     ("2. Otorisasi (Persetujuan Berjenjang)", 15, st.sidebar.slider("Skor Otorisasi", 1.0, 5.0, 4.0, 0.5)),
     ("3. Pemisahan Tugas (SoD)", 20, st.sidebar.slider("Skor Pemisahan Tugas", 1.0, 5.0, 3.5, 0.5)),
     ("4. Bukti Transaksi (Document Matching)", 15, st.sidebar.slider("Skor Bukti Transaksi", 1.0, 5.0, 4.0, 0.5)),
-    ("5. Rekonsiliasi (GL vs Pembantu)", 15, st.sidebar.slider("Skor Rekonsiliasi", 1.0, 5.0, 5.0, 0.5)),
-    ("6. Pelaporan (Cutoff & Neraca)", 10, st.sidebar.slider("Skor Pelaporan", 1.0, 5.0, 4.5, 0.5)),
+    ("5. Rekonsiliasi (BB vs Pembantu)", 15, st.sidebar.slider("Skor Rekonsiliasi", 1.0, 5.0, 4.5, 0.5)),
+    ("6. Pelaporan (Period Cutoff & Neraca)", 10, st.sidebar.slider("Skor Pelaporan", 1.0, 5.0, 4.5, 0.5)),
     ("7. Keamanan Data (Backup & SHA-256)", 10, st.sidebar.slider("Skor Keamanan Data", 1.0, 5.0, 5.0, 0.5))
 ]
-df_sop_ui = pd.DataFrame([{"Aspek_SOP": a, "Bobot_%": b, "Skor": s, "Nilai_Tertimbang": (s / 5.0) * b} for a, b, s in aspek_sop_global])
-total_skor_ui = float(df_sop_ui["Nilai_Tertimbang"].sum())
 
-# Memuat atau membangkitkan database transaksi aktif secara otomatis
+# Menyusun tabel skor 7 aspek SOP secara dinamis dari input slider pengguna
+df_sop_ui = pd.DataFrame([
+    {"Aspek_SOP": nama, "Bobot_%": bbt, "Skor_1_5": skr, "Nilai_Tertimbang": round((skr / 5.0) * bbt, 2)}
+    for nama, bbt, skr in aspek_sop_global
+])
+total_skor_ui = float(df_sop_ui["Nilai_Tertimbang"].sum())  # Menghitung total skor kelayakan SOP (0-100)
+st.sidebar.metric("Total Skor Kelayakan SOP", f"{total_skor_ui:.2f} / 100")
+
+# Memuat database transaksi aktif atau membangkitkan data baseline bersih otomatis jika belum tersedia
 if os.path.exists(DB_FILE):
     df_db = pd.read_excel(DB_FILE)
 else:
     df_db = bangkitkan_data_baseline_otomatis()
 
-st.session_state["buffer_data_lokal"] = df_db.copy()  # Penyangga memori sesi jika koneksi terputus sesaat
-df_hasil_audit, df_gl = jalankan_audit_tercache(df_db.to_json(orient="split"), batas_nominal, jam_mulai, jam_selesai)
-df_stat_ui = df_hasil_audit[["Nominal_Transaksi", "Nominal_Debit", "Nominal_Kredit"]].describe().reset_index()
+# Menyimpan salinan penyangga di session_state agar tahan gangguan jaringan sesaat
+st.session_state["buffer_data_lokal"] = df_db.copy()
 
-# Bilah Unggah Data & Tombol Ekspor Global (Cetak PDF Semua & Download Excel Semua)
-col_top1, col_top2, col_top3 = st.columns([2, 1, 1])
+# Menjalankan mesin audit internal dengan cache memori agar cepat dan responsif
+df_hasil_audit, df_gl = jalankan_audit_tercache(
+    df_db.to_json(orient="split"), float(batas_nominal), jam_mulai, jam_selesai
+)
+
+# Menyusun ringkasan statistik deskriptif untuk tampilan Tab 3 & ekspor Excel/PDF
+seri_nom_ui = pd.to_numeric(df_hasil_audit["Nominal_Transaksi"], errors="coerce").dropna()
+q1_ui = float(np.percentile(seri_nom_ui, 25)) if len(seri_nom_ui) > 0 else 0.0
+med_ui = float(np.percentile(seri_nom_ui, 50)) if len(seri_nom_ui) > 0 else 0.0
+q3_ui = float(np.percentile(seri_nom_ui, 75)) if len(seri_nom_ui) > 0 else 0.0
+iqr_ui = q3_ui - q1_ui
+df_stat_ui = pd.DataFrame([
+    {"Parameter_Statistik": "Total Populasi Transaksi (N)", "Nilai": f"{len(seri_nom_ui)} Transaksi"},
+    {"Parameter_Statistik": "Total Nilai Agregat (Sum)", "Nilai": f"Rp {seri_nom_ui.sum():,.2f}"},
+    {"Parameter_Statistik": "Rata-Rata Aritmatika (Mean)", "Nilai": f"Rp {seri_nom_ui.mean():,.2f}"},
+    {"Parameter_Statistik": "Simpangan Baku (Std. Dev)", "Nilai": f"Rp {seri_nom_ui.std():,.2f}"},
+    {"Parameter_Statistik": "Kuartil 1 (Q1 - 25%)", "Nilai": f"Rp {q1_ui:,.2f}"},
+    {"Parameter_Statistik": "Nilai Tengah (Median / Q2)", "Nilai": f"Rp {med_ui:,.2f}"},
+    {"Parameter_Statistik": "Kuartil 3 (Q3 - 75%)", "Nilai": f"Rp {q3_ui:,.2f}"},
+    {"Parameter_Statistik": "Batas Outlier Tukey (Q3 + 1.5 IQR)", "Nilai": f"Rp {(q3_ui + 1.5 * iqr_ui):,.2f}"}
+])
+
+# Bilah Unggah Data, Unduh Template & Tombol Ekspor Global
+col_top1, col_top2, col_top3, col_top4 = st.columns([2.2, 1.1, 1.1, 1.1])
 with col_top1:
     file_upload = st.file_uploader("📤 Unggah / Gabung Data Excel Transaksi (.xlsx)", type=["xlsx"])
     if file_upload is not None:
         df_baru = pd.read_excel(file_upload)
-        df_gabung = pd.concat([df_db, df_baru], ignore_index=True)
-        df_gabung["No_Urut"] = range(1, len(df_gabung) + 1)
-        df_gabung.to_excel(DB_FILE, index=False)
-        catat_audit_trail("User_Web", "Impor & Gabung Data Excel", file_upload.name, f"+{len(df_baru)} Baris")
-        st.success(f"Berhasil menggabungkan {len(df_baru)} transaksi baru ke database aktif!")
-        st.rerun()
+        kolom_wajib_tpl = ["No_Dokumen_Bukti", "Tanggal_Kegiatan", "Nominal_Debit", "Nominal_Kredit"]
+        kolom_kurang = [k for k in kolom_wajib_tpl if k not in df_baru.columns]
+        if kolom_kurang:
+            st.error(f"Format file tidak sesuai template! Kolom wajib berikut tidak ditemukan: {', '.join(kolom_kurang)}")
+        else:
+            if "Nominal_Transaksi" not in df_baru.columns:
+                df_baru["Nominal_Transaksi"] = pd.to_numeric(df_baru["Nominal_Debit"], errors="coerce").fillna(0.0)
+            if "Nominal_Dokumen_Dasar" not in df_baru.columns:
+                df_baru["Nominal_Dokumen_Dasar"] = df_baru["Nominal_Transaksi"]
+            df_gabung = pd.concat([df_db, df_baru], ignore_index=True)
+            df_gabung["No_Urut"] = range(1, len(df_gabung) + 1)
+            df_gabung.to_excel(DB_FILE, index=False)
+            catat_audit_trail("User_Web", "Impor & Gabung Data Excel", file_upload.name, f"+{len(df_baru)} Baris")
+            st.success(f"Berhasil menggabungkan {len(df_baru)} transaksi baru ke database aktif!")
+            st.rerun()
+    with st.expander("ℹ️ Lihat Struktur Kolom Wajib Template Gabung Data (.xlsx)", expanded=False):
+        st.caption("Kolom utama: `No_Dokumen_Bukti`, `Jenis_Dokumen_Sumber`, `Kanal_Jurnal`, `Tanggal_Kegiatan`, `Waktu_Input`, `Uraian_Kegiatan_Penertiban`, `Pihak_Ketiga`, `Kode_Akun_Debit`, `Nominal_Debit`, `Kode_Akun_Kredit`, `Nominal_Kredit`, `Pembuat_Dokumen_Maker`, `Pejabat_Penyetuju_Approver`.")
 
 with col_top2:
+    st.download_button(
+        label="📥 Download Template Gabung Data Excel (.xlsx)",
+        data=bangun_template_gabung_excel_bytes(),
+        file_name="Template_Gabung_Data_Transaksi_SIA.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        help="Unduh format baku Excel (.xlsx) beserta petunjuk pengisian kolom sebelum melakukan penggabungan data transaksi.",
+        use_container_width=True
+    )
+
+with col_top3:
     st.download_button(
         label="🖨️ Cetak PDF Semua",
         data=bangun_semua_pdf_bytes(df_hasil_audit, df_gl, df_sop_ui, total_skor_ui),
@@ -276,7 +365,7 @@ with col_top2:
         use_container_width=True
     )
 
-with col_top3:
+with col_top4:
     st.download_button(
         label="📥 Download Excel Semua",
         data=bangun_semua_excel_bytes(df_db, df_hasil_audit, df_gl, df_sop_ui, df_stat_ui),
