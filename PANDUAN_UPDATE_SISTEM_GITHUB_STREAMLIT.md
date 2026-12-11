@@ -1,5 +1,0 @@
-# Panduan Update Sistem Tanpa Mengganggu Data Produksi (Non-Destructive Update)
-
-1. **Prinsip Pemisahan Kode & Data:** Seluruh data transaksi (`transaksi_produksi.csv`), akun pengguna (`users_registry.json`), jejak audit (`audit_trail_history.csv`), dan pengaturan monetisasi (`monetisasi_config.json`) tersimpan di folder `data_storage/` dan **tidak pernah ditimpa** saat file `app.py` diperbarui.
-2. **Langkah Pencadangan Sebelum Update:** Jalankan `python update_sistem_aman.py` untuk membuat salinan berstempel waktu dengan verifikasi bit **SHA-256**.
-3. **Langkah Update di GitHub & Streamlit:** Buka repositori GitHub Anda, klik file `app.py` -> ikon pensil (**Edit this file**), tempelkan kode `app.py` versi terbaru, lalu klik **Commit changes**. Streamlit Cloud akan otomatis memuat ulang aplikasi dalam ±30 detik tanpa menghapus data yang sudah ada.
