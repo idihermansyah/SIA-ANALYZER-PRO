@@ -1,9 +1,5 @@
-# PANDUAN UPDATE SISTEM TANPA MENGGANGGU DATA YANG SUDAH ADA
+# Panduan Update Sistem Tanpa Mengganggu Data Produksi (Non-Destructive Update)
 
-## Prinsip Pemisahan Kode & Data (Non-Destructive Architecture)
-1. **Seluruh kode aplikasi** (`app.py`, `audit_engine.py`, `requirements.txt`) terpisah sepenuhnya dari **folder penyimpanan data** (`data_storage/`).
-2. Saat melakukan pembaruan fitur di GitHub:
-   - Buka repositori GitHub Anda, klik berkas **`app.py`** atau **`audit_engine.py`** -> klik ikon **Edit (Pensil)** -> tempel kode pembaruan -> klik **Commit changes**.
-   - **JANGAN** menghapus atau menimpa folder `data_storage/` apabila Anda menjalankan server secara persisten/lokal.
-   - Streamlit Cloud akan mendeteksi *commit* baru pada GitHub dan melakukan *hot-reload* otomatis tanpa merusak struktur data user yang telah terdaftar.
-3. Untuk pembaruan lokal, jalankan `python update_sistem_aman.py` terlebih dahulu untuk membuat cadangan otomatis berstempel waktu disertai verifikasi integritas bit **SHA-256**.
+1. **Prinsip Pemisahan Kode & Data:** Seluruh data transaksi (`transaksi_produksi.csv`), akun pengguna (`users_registry.json`), jejak audit (`audit_trail_history.csv`), dan pengaturan monetisasi (`monetisasi_config.json`) tersimpan di folder `data_storage/` dan **tidak pernah ditimpa** saat file `app.py` diperbarui.
+2. **Langkah Pencadangan Sebelum Update:** Jalankan `python update_sistem_aman.py` untuk membuat salinan berstempel waktu dengan verifikasi bit **SHA-256**.
+3. **Langkah Update di GitHub & Streamlit:** Buka repositori GitHub Anda, klik file `app.py` -> ikon pensil (**Edit this file**), tempelkan kode `app.py` versi terbaru, lalu klik **Commit changes**. Streamlit Cloud akan otomatis memuat ulang aplikasi dalam ±30 detik tanpa menghapus data yang sudah ada.

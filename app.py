@@ -1,805 +1,892 @@
 import os
+import re
 import io
 import json
 import hashlib
 from datetime import datetime
+
 import numpy as np
 import pandas as pd
 import streamlit as st
 import matplotlib.pyplot as plt
 from fpdf import FPDF
-from audit_engine import dapatkan_coa_standar, evaluasi_audit_transaksi
 
-# Konfigurasi halaman responsif multi-perangkat (smartphone, tablet, desktop)
+# ==============================================================================
+# KONFIGURASI HALAMAN & OPTIMASI RINGAN UNTUK JARINGAN KURANG STABIL / MOBILE
+# ==============================================================================
 st.set_page_config(
-    page_title="SIA-Analyzer Pro | Aplikasi Analisis Sistem Akuntansi",
+    page_title="SIA-Analyzer Pro — Aplikasi Analisis Sistem Akuntansi",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="expanded"
 )
 
-# CSS Kustom Elegan & Optimal pada Jaringan Bandwidth Terbatas
+# CSS Elegan, Responsif Multi-Perangkat & Safe-Zone Slot Iklan Anti-Accidental Clicks
 st.markdown("""
 <style>
-    .block-container { padding-top: 1.2rem; padding-bottom: 2rem; max-width: 1380px; }
-    .hero-sia {
-        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1d4ed8 100%);
-        color: white; padding: 1.35rem 1.6rem; border-radius: 14px;
-        margin-bottom: 1rem; box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.35);
+    .block-container { padding-top: 1.2rem; padding-bottom: 2.5rem; max-width: 1280px; }
+    .hero-banner {
+        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #0369a1 100%);
+        color: #ffffff; padding: 1.25rem 1.5rem; border-radius: 14px;
+        margin-bottom: 1rem; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
     }
-    .hero-sia h1 { font-size: 1.45rem; margin: 0 0 0.25rem 0; font-weight: 800; color: #ffffff; }
-    .hero-sia p { font-size: 0.86rem; margin: 0; color: #dbeafe; }
-    .badge-pill {
-        display: inline-block; background: rgba(255,255,255,0.16); color: #f8fafc;
-        padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 600;
-        margin-bottom: 0.45rem; border: 1px solid rgba(255,255,255,0.28);
+    .hero-banner h2 { margin: 0; font-size: 1.38rem; font-weight: 700; letter-spacing: -0.01em; }
+    .hero-banner p { margin: 0.35rem 0 0 0; font-size: 0.86rem; color: #e2e8f0; }
+    .ad-safe-zone {
+        margin-top: 1.1rem; margin-bottom: 1.1rem; padding: 0.9rem 1.1rem;
+        border: 1px dashed #94a3b8; border-radius: 12px; background-color: #f8fafc;
     }
-    div[data-testid="stMetric"] {
-        background: #ffffff; border: 1px solid #e2e8f0; padding: 0.85rem 1rem;
-        border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    .legal-footer {
+        margin-top: 2rem; padding: 1rem 1.25rem; border-top: 1px solid #cbd5e1;
+        background-color: #f1f5f9; border-radius: 10px; font-size: 0.8rem; color: #334155;
+    }
+    @media (max-width: 768px) {
+        .hero-banner h2 { font-size: 1.12rem; }
+        .block-container { padding-left: 0.75rem; padding-right: 0.75rem; }
     }
 </style>
 """, unsafe_allow_html=True)
 
-# Direktori penyimpanan data persisten terpisah dari kode program (aman saat update)
+# ==============================================================================
+# INISIALISASI PENYIMPANAN PERSISTEN (TERPISAH DARI KODE UNTUK UPDATE AMAN)
+# ==============================================================================
 DATA_DIR = "data_storage"
 os.makedirs(DATA_DIR, exist_ok=True)
-DB_FILE = os.path.join(DATA_DIR, "transaksi_produksi.csv")
-AUDIT_LOG_FILE = os.path.join(DATA_DIR, "audit_trail_log.csv")
-USERS_FILE = os.path.join(DATA_DIR, "users_registry.json")
-MONETIZE_CFG_FILE = os.path.join(DATA_DIR, "monetisasi_config.json")
-MONETIZE_LOG_FILE = os.path.join(DATA_DIR, "monetisasi_analytics.csv")
 
-def hash_sandi(teks_sandi):
-    """Menghasilkan hash kriptografi SHA-256 untuk keamanan kata sandi."""
-    return hashlib.sha256(teks_sandi.encode("utf-8")).hexdigest()
+FILE_TRANSAKSI = os.path.join(DATA_DIR, "transaksi_produksi.csv")
+FILE_USERS = os.path.join(DATA_DIR, "users_registry.json")
+FILE_AUDIT_LOG = os.path.join(DATA_DIR, "audit_trail_history.csv")
+FILE_MONETISASI = os.path.join(DATA_DIR, "monetisasi_config.json")
+FILE_MONETISASI_LOG = os.path.join(DATA_DIR, "monetisasi_analytics.csv")
 
-def inisialisasi_penyimpanan_produksi():
-    """Membentuk data awal bersih siap produksi jika server dijalankan pertama kali."""
-    if not os.path.exists(DB_FILE):
-        df_awal = pd.DataFrame([
-            {"No_Jurnal": "JRN-2026-0001", "No_Bukti": "BKK-PAM-001", "Waktu_Transaksi": "2026-01-05 09:15", "Kanal_Jurnal": "JK-Pengeluaran Kas", "Tipe_Jurnal": "NORMAL", "Uraian": "Operasi Penertiban Aset Lahan Zona Utara", "Mitra": "CV Karya Mandiri", "Akun_Debit": "5101", "Akun_Kredit": "1102", "Nominal": 18500000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Status_Workflow": "DISETUJUI / POSTED", "Pemilik_Data_Email": "admin@sia.ac.id"},
-            {"No_Jurnal": "JRN-2026-0002", "No_Bukti": "BKK-PAM-002", "Waktu_Transaksi": "2026-01-08 10:30", "Kanal_Jurnal": "JK-Pembelian", "Tipe_Jurnal": "NORMAL", "Uraian": "Pengadaan Perlengkapan Pengamanan Lapangan", "Mitra": "PT Sumber Makmur Utama", "Akun_Debit": "1201", "Akun_Kredit": "1102", "Nominal": 32000000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Status_Workflow": "DISETUJUI / POSTED", "Pemilik_Data_Email": "admin@sia.ac.id"},
-            {"No_Jurnal": "JRN-2026-0003", "No_Bukti": "BKM-PAM-003", "Waktu_Transaksi": "2026-01-11 14:20", "Kanal_Jurnal": "JK-Penerimaan Kas", "Tipe_Jurnal": "NORMAL", "Uraian": "Penerimaan Retribusi & Denda Administrasi", "Mitra": "PT Nusantara Sejahtera", "Akun_Debit": "1102", "Akun_Kredit": "4101", "Nominal": 54000000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Status_Workflow": "DISETUJUI / POSTED", "Pemilik_Data_Email": "admin@sia.ac.id"},
-            {"No_Jurnal": "JRN-2026-0004", "No_Bukti": "INV-PAM-005", "Waktu_Transaksi": "2026-01-18 15:40", "Kanal_Jurnal": "JK-Penjualan", "Tipe_Jurnal": "NORMAL", "Uraian": "Tagihan Jasa Pengamanan Terpadu Kawasan", "Mitra": "PT Nusantara Sejahtera", "Akun_Debit": "1103", "Akun_Kredit": "4101", "Nominal": 68000000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Status_Workflow": "DISETUJUI / POSTED", "Pemilik_Data_Email": "operator@sia.ac.id"},
-            {"No_Jurnal": "JRN-2026-0005", "No_Bukti": "AJE-PAM-007", "Waktu_Transaksi": "2026-01-28 16:10", "Kanal_Jurnal": "Jurnal Umum", "Tipe_Jurnal": "PENYESUAIAN", "Uraian": "Penyesuaian Beban Logistik Operasional", "Mitra": "CV Karya Mandiri", "Akun_Debit": "5101", "Akun_Kredit": "2101", "Nominal": 9500000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Status_Workflow": "DISETUJUI / POSTED", "Pemilik_Data_Email": "operator@sia.ac.id"}
+
+def format_rp(nilai):
+    try:
+        v = float(nilai)
+        return f"-Rp {abs(v):,.0f}".replace(",", ".") if v < 0 else f"Rp {v:,.0f}".replace(",", ".")
+    except Exception:
+        return "Rp 0"
+
+
+def simpan_json_aman(path_file, objek_data):
+    """Menyimpan data JSON secara persisten dengan flush & os.fsync agar tidak hilang."""
+    with open(path_file, "w", encoding="utf-8") as f:
+        json.dump(objek_data, f, indent=2, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def muat_users_persisten():
+    """Memuat daftar akun Admin, Operator, dan User Registrasi (100% Bebas Biaya / Gratis)."""
+    default_users = [
+        {"nama": "Dr. Hendra Wijaya (Admin)", "email": "admin@sia.ac.id", "role": "ADMIN", "aktif": True, "biaya_layanan": "Gratis (Rp 0)", "sumber_daftar": "Sistem Utama", "waktu_daftar": "2026-01-01 08:00"},
+        {"nama": "Rina Marlina (Operator)", "email": "operator@sia.ac.id", "role": "OPERATOR", "aktif": True, "biaya_layanan": "Gratis (Rp 0)", "sumber_daftar": "Panel Admin", "waktu_daftar": "2026-01-01 08:05"},
+        {"nama": "Dosen Peneliti Akuntansi", "email": "dosen@sia.ac.id", "role": "USER", "aktif": True, "biaya_layanan": "Gratis (Rp 0)", "sumber_daftar": "Registrasi Mandiri", "waktu_daftar": "2026-01-01 08:10"},
+    ]
+    if not os.path.exists(FILE_USERS):
+        simpan_json_aman(FILE_USERS, default_users)
+        return default_users
+    try:
+        with open(FILE_USERS, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) and len(data) > 0 else default_users
+    except Exception:
+        return default_users
+
+
+def simpan_users_persisten(daftar_users):
+    simpan_json_aman(FILE_USERS, daftar_users)
+
+
+def muat_transaksi_persisten():
+    """Memuat register transaksi produksi beserta isolasi pemilik data (Pemilik_Data_Email)."""
+    if not os.path.exists(FILE_TRANSAKSI):
+        df_init = pd.DataFrame([
+            {"No_Jurnal": "JRN-2026-0001", "No_Dokumen": "BKK-2026-001", "Tanggal": "2026-01-05 09:15", "Uraian_Kegiatan": "Operasional Penertiban Wilayah Sektor Utara", "Unit_Kerja": "Dit. Pengamanan", "Jenis_Transaksi": "Pengeluaran Operasional", "Nominal": 45000000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Kanal_Jurnal": "JK-Pengeluaran Kas", "Akun_Debit": "5101", "Akun_Kredit": "1102", "Status_Workflow": "DISETUJUI / POSTED", "Catatan_Audit": "Valid & Patuh Kontrol COSO", "Pemilik_Data_Email": "dosen@sia.ac.id"},
+            {"No_Jurnal": "JRN-2026-0002", "No_Dokumen": "BKM-2026-002", "Tanggal": "2026-01-07 10:30", "Uraian_Kegiatan": "Penerimaan Dana Alokasi Pengamanan Terpadu", "Unit_Kerja": "Dit. Pengamanan", "Jenis_Transaksi": "Penerimaan Anggaran", "Nominal": 185000000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Kanal_Jurnal": "JK-Penerimaan Kas", "Akun_Debit": "1102", "Akun_Kredit": "4101", "Status_Workflow": "DISETUJUI / POSTED", "Catatan_Audit": "Valid & Patuh Kontrol COSO", "Pemilik_Data_Email": "dosen@sia.ac.id"},
+            {"No_Jurnal": "JRN-2026-0003", "No_Dokumen": "BKK-2026-003", "Tanggal": "2026-01-09 14:20", "Uraian_Kegiatan": "Pengadaan Perangkat Komunikasi Lapangan", "Unit_Kerja": "Subdit Logistik", "Jenis_Transaksi": "Belanja Peralatan", "Nominal": 68500000.0, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno", "Kanal_Jurnal": "JK-Pembelian", "Akun_Debit": "1201", "Akun_Kredit": "1102", "Status_Workflow": "DISETUJUI / POSTED", "Catatan_Audit": "High-Value (> Rp 50 Jt) Terotorisasi", "Pemilik_Data_Email": "dosen@sia.ac.id"},
+            {"No_Jurnal": "JRN-2026-0004", "No_Dokumen": "BKK-2026-004", "Tanggal": "2026-01-11 21:45", "Uraian_Kegiatan": "Penertiban Malam & Pengawalan Logistik Khusus", "Unit_Kerja": "Dit. Pengamanan", "Jenis_Transaksi": "Pengeluaran Operasional", "Nominal": 54000000.0, "Maker": "Rina Marlina", "Approver": "Rina Marlina", "Kanal_Jurnal": "JK-Pengeluaran Kas", "Akun_Debit": "5101", "Akun_Kredit": "1102", "Status_Workflow": "TERTANDA ANOMALI / DITOLAK", "Catatan_Audit": "Pelanggaran SoD (Maker = Approver)", "Pemilik_Data_Email": "dosen@sia.ac.id"},
+            {"No_Jurnal": "JRN-2026-0005", "No_Dokumen": "BKK-2026-008", "Tanggal": "2026-01-22 10:00", "Uraian_Kegiatan": "Sosialisasi Kepatuhan & Penertiban Administrasi", "Unit_Kerja": "Subdit Pembinaan", "Jenis_Transaksi": "Pengeluaran Operasional", "Nominal": 19750000.0, "Maker": "Rina Marlina", "Approver": "", "Kanal_Jurnal": "JK-Pengeluaran Kas", "Akun_Debit": "5101", "Akun_Kredit": "1102", "Status_Workflow": "TERVALIDASI", "Catatan_Audit": "Menunggu Otorisasi Approver", "Pemilik_Data_Email": "dosen@sia.ac.id"}
         ])
-        df_awal.to_csv(DB_FILE, index=False)
-
-    if not os.path.exists(USERS_FILE):
-        users_default = [
-            {"nama": "Dr. Hendra Wijaya (Admin)", "email": "admin@sia.ac.id", "password_hash": hash_sandi("admin123"), "role": "ADMIN", "aktif": True},
-            {"nama": "Rina Marlina (Operator)", "email": "operator@sia.ac.id", "password_hash": hash_sandi("operator123"), "role": "OPERATOR", "aktif": True}
-        ]
-        with open(USERS_FILE, "w", encoding="utf-8") as f:
-            json.dump(users_default, f, indent=2)
-
-    if not os.path.exists(AUDIT_LOG_FILE):
-        df_log_init = pd.DataFrame([
-            {"Timestamp": "2026-01-15 08:30:00", "Aktor": "Dr. Hendra Wijaya (Admin)", "Email": "admin@sia.ac.id", "Aksi": "Login Sistem", "Objek": "Portal Web", "Status": "BERHASIL"},
-            {"Timestamp": "2026-01-15 08:45:00", "Aktor": "Dr. Hendra Wijaya (Admin)", "Email": "admin@sia.ac.id", "Aksi": "Unggah & Gabung Excel", "Objek": "3 Transaksi Awal", "Status": "BERHASIL"},
-            {"Timestamp": "2026-01-16 09:10:00", "Aktor": "Rina Marlina (Operator)", "Email": "operator@sia.ac.id", "Aksi": "Login Sistem", "Objek": "Portal Web", "Status": "BERHASIL"},
-            {"Timestamp": "2026-01-16 09:22:00", "Aktor": "Rina Marlina (Operator)", "Email": "operator@sia.ac.id", "Aksi": "Unggah & Gabung Excel", "Objek": "2 Transaksi Operasional", "Status": "BERHASIL"}
-        ])
-        df_log_init.to_csv(AUDIT_LOG_FILE, index=False)
-
-    if not os.path.exists(MONETIZE_CFG_FILE):
-        cfg_mon_init = {
-            "adsense_aktif": True,
-            "afiliasi_aktif": True,
-            "publisher_id": "ca-pub-8849201948271045",
-            "slot_id_header": "7419283741",
-            "tarif_cpm_rp": 18500.0,
-            "tarif_cpc_rp": 2400.0,
-            "produk_afiliasi": [
-                {"kode": "AFF-01", "judul": "Buku Pedoman Standar Akuntansi & Audit Internal (IAI)", "mitra": "Pustaka Akuntansi Resmi", "komisi_persen": 15, "harga_rp": 280000, "url": "https://contoh-mitra-akuntansi.id/buku-audit?ref=sia_analyzer"},
-                {"kode": "AFF-02", "judul": "Aplikasi e-Faktur & Kalkulator Pajak PPh/PPN Terdaftar", "mitra": "Mitra Pajak Digital", "komisi_persen": 20, "harga_rp": 450000, "url": "https://contoh-mitra-pajak.id/efaktur-pro?ref=sia_analyzer"}
-            ]
-        }
-        with open(MONETIZE_CFG_FILE, "w", encoding="utf-8") as f:
-            json.dump(cfg_mon_init, f, indent=2)
-
-inisialisasi_penyimpanan_produksi()
-
-def muat_users():
-    with open(USERS_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-def simpan_users(data_users):
-    with open(USERS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data_users, f, indent=2)
-
-def muat_konfigurasi_monetisasi():
-    with open(MONETIZE_CFG_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-def simpan_konfigurasi_monetisasi(cfg_baru):
-    """Menyimpan pembaruan pengaturan iklan AdSense & tautan afiliasi setelah lolos uji kepatuhan hukum."""
-    with open(MONETIZE_CFG_FILE, "w", encoding="utf-8") as f:
-        json.dump(cfg_baru, f, indent=2)
-
-def catat_audit_trail(aktor, aksi, objek, status, email_user="sistem@sia.ac.id"):
-    baris_baru = pd.DataFrame([{
-        "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "Aktor": aktor,
-        "Email": email_user,
-        "Aksi": aksi,
-        "Objek": objek,
-        "Status": status
-    }])
-    if os.path.exists(AUDIT_LOG_FILE):
-        df_lama = pd.read_csv(AUDIT_LOG_FILE)
-        pd.concat([baris_baru, df_lama], ignore_index=True).to_csv(AUDIT_LOG_FILE, index=False)
-    else:
-        baris_baru.to_csv(AUDIT_LOG_FILE, index=False)
-
-@st.cache_data(ttl=60, show_spinner=False)
-def muat_transaksi_tercache(mtime_marker):
-    df = pd.read_csv(DB_FILE)
+        df_init.to_csv(FILE_TRANSAKSI, index=False)
+        return df_init
+    df = pd.read_csv(FILE_TRANSAKSI)
     if "Pemilik_Data_Email" not in df.columns:
-        df["Pemilik_Data_Email"] = "admin@sia.ac.id"
+        df["Pemilik_Data_Email"] = "dosen@sia.ac.id"
+    df["Approver"] = df["Approver"].fillna("")
     return df
 
-def simpan_transaksi_persisten(df_simpan):
-    df_simpan.to_csv(DB_FILE, index=False)
-    st.cache_data.clear()
 
-def buat_bytes_template_excel():
-    """Menghasilkan file Excel Template Gabung Data Transaksi (.xlsx) di memori."""
+def simpan_transaksi_persisten(df):
+    df.to_csv(FILE_TRANSAKSI, index=False)
+
+
+def catat_audit_trail(nama_user, aktivitas, detail, status, email_user="-"):
+    """Mencatat jejak audit kronologis untuk grafik histori user login & aktivitas unggah."""
+    baris_baru = pd.DataFrame([{
+        "Waktu": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "Nama_User": nama_user,
+        "Email_User": email_user,
+        "Aktivitas": aktivitas,
+        "Detail": detail,
+        "Status": status
+    }])
+    if os.path.exists(FILE_AUDIT_LOG):
+        df_lama = pd.read_csv(FILE_AUDIT_LOG)
+        df_gabung = pd.concat([df_lama, baris_baru], ignore_index=True)
+    else:
+        df_gabung = baris_baru
+    df_gabung.to_csv(FILE_AUDIT_LOG, index=False)
+
+
+def validasi_kepatuhan_hukum_monetisasi(teks_judul, teks_url):
+    """Penyaring kepatuhan hukum nasional (UUD 1945, UU ITE, UU PDP, UU Perlindungan Konsumen, PP PMSE)."""
+    gabungan = f"{teks_judul} {teks_url}".lower()
+    kata_terlarang = [
+        "judi", "slot", "gacor", "togel", "casino", "betting", "pinjol",
+        "ponzi", "money game", "investasi bodong", "porn", "dewasa", "hoaks"
+    ]
+    for kata in kata_terlarang:
+        if kata in gabungan:
+            return False, f"Ditolak Hukum Nasional (UU ITE / Perlindungan Konsumen): Mengandung unsur terlarang '{kata}'."
+    if teks_url and not str(teks_url).strip().startswith("https://"):
+        return False, "Ditolak Standar Keamanan SSL: Tautan wajib menggunakan protokol HTTPS (https://)."
+    return True, "Lolos Verifikasi Kepatuhan Hukum & SSL HTTPS"
+
+
+def muat_konfig_monetisasi():
+    default_cfg = {
+        "ads_aktif": True,
+        "publisher_id": "pub-9876543210987654",
+        "slot_id": "1122334455",
+        "tarif_cpm_rp": 15000.0,
+        "tarif_cpc_rp": 1200.0,
+        "judul_sponsor": "Literatur & Standar Akuntansi Keuangan (SAK) Resmi",
+        "deskripsi_sponsor": "Referensi akademik tata kelola pembukuan, audit internal COSO, dan kepatuhan perpajakan digital.",
+        "target_url_sponsor": "https://iaiglobal.or.id",
+        "afiliasi_aktif": True,
+        "produk_afiliasi": [
+            {"judul": "Modul Audit Pengendalian Internal COSO & Akuntansi", "kategori": "Buku & Referensi", "komisi_rp": 25000.0, "url": "https://www.gramedia.com/?ref=sia_analyzer"},
+            {"judul": "Panduan Kepatuhan Pajak Digital & Pembukuan UMKM", "kategori": "E-Book Perpajakan", "komisi_rp": 30000.0, "url": "https://www.pajak.go.id/?ref=sia_analyzer"}
+        ]
+    }
+    if not os.path.exists(FILE_MONETISASI):
+        simpan_json_aman(FILE_MONETISASI, default_cfg)
+        return default_cfg
+    try:
+        with open(FILE_MONETISASI, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default_cfg
+
+
+def catat_interaksi_monetisasi(jenis_event, label_item, nilai_rp):
+    baris = pd.DataFrame([{
+        "Waktu": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "Jenis_Event": jenis_event,
+        "Item": label_item,
+        "Estimasi_Pendapatan_Rp": float(nilai_rp)
+    }])
+    if os.path.exists(FILE_MONETISASI_LOG):
+        df_m = pd.concat([pd.read_csv(FILE_MONETISASI_LOG), baris], ignore_index=True)
+    else:
+        df_m = baris
+    df_m.to_csv(FILE_MONETISASI_LOG, index=False)
+
+
+def render_slot_iklan_dan_afiliasi(cfg):
+    """Merender slot iklan display (AdSense CPM/CPC) & afiliasi dengan safe-zone margin."""
+    if not cfg.get("ads_aktif", True) and not cfg.get("afiliasi_aktif", True):
+        return
+    st.markdown('<div class="ad-safe-zone">', unsafe_allow_html=True)
+    c_ad, c_af = st.columns([1.15, 1])
+
+    if cfg.get("ads_aktif", True):
+        with c_ad:
+            st.caption("📢 **IKLAN BERSPONSOR (Google AdSense Display • Patuh UU Perlindungan Konsumen & PP PMSE)**")
+            st.markdown(f"**{cfg.get('judul_sponsor')}**  \n{cfg.get('deskripsi_sponsor')}")
+            if "tayangan_tercatat" not in st.session_state:
+                catat_interaksi_monetisasi("IMPRESSION_CPM", cfg.get("slot_id", "default"), cfg.get("tarif_cpm_rp", 15000.0) / 1000.0)
+                st.session_state["tayangan_tercatat"] = True
+
+            b_cpc1, b_cpc2 = st.columns([1, 1])
+            with b_cpc1:
+                if st.button("🔗 Kunjungi Sponsor Iklan (Simulasi Klik CPC)", key="btn_klik_cpc", use_container_width=True):
+                    if st.session_state.get("klik_cpc_sesi", False):
+                        st.info("Perlindungan Anti-Invalid Click aktif: Klik sponsor pada sesi ini sudah tercatat.")
+                    else:
+                        catat_interaksi_monetisasi("CLICK_CPC", cfg.get("slot_id", "default"), cfg.get("tarif_cpc_rp", 1200.0))
+                        st.session_state["klik_cpc_sesi"] = True
+                        st.success(f"Interaksi sponsor tercatat (+{format_rp(cfg.get('tarif_cpc_rp', 1200.0))} CPC).")
+            with b_cpc2:
+                st.link_button("🌐 Buka Tautan Resmi (HTTPS)", cfg.get("target_url_sponsor", "https://iaiglobal.or.id"), use_container_width=True)
+
+    if cfg.get("afiliasi_aktif", True):
+        with c_af:
+            st.caption("🤝 **TAUTAN AFILIASI RESMI (Affiliate Marketing • Transparan & Terverifikasi SSL)**")
+            for idx_p, prod in enumerate(cfg.get("produk_afiliasi", [])):
+                ac1, ac2 = st.columns([2.2, 1])
+                ac1.markdown(f"**{prod['judul']}**  \n*Kategori: {prod['kategori']}*")
+                with ac2:
+                    if st.button("Catat Rujukan", key=f"btn_af_{idx_p}", use_container_width=True):
+                        catat_interaksi_monetisasi("AFFILIATE_CLICK", prod["judul"], prod.get("komisi_rp", 25000.0))
+                        st.toast(f"Rujukan afiliasi '{prod['judul']}' tercatat!")
+                    st.link_button("Kunjungi ↗", prod["url"], use_container_width=True)
+    st.markdown('</div>', unsafe_allow_html=True)
+
+
+def render_footer_legal():
+    """Menampilkan halaman legal wajib (About Us, Contact, Privacy Policy, Disclaimer, ads.txt)."""
+    st.markdown('<div class="legal-footer">', unsafe_allow_html=True)
+    st.markdown("**SIA-Analyzer Pro — Aplikasi Analisis Sistem Akuntansi (100% Bebas Biaya / Gratis Rp 0)** • Perlindungan SSL (HTTPS) • Patuh UUD NRI 1945, UU ITE, UU PDP & PP PMSE")
+    with st.expander("📄 Informasi Legal Wajib: About Us • Contact • Privacy Policy • Disclaimer • ads.txt"):
+        t_ab, t_ct, t_pr, t_ds, t_ad = st.tabs(["About Us", "Contact", "Privacy Policy", "Disclaimer", "ads.txt"])
+        with t_ab:
+            st.write("**Tentang Kami (About Us):** SIA-Analyzer Pro adalah platform riset akademik dan alat bantu sistem akuntansi individual yang dirancang untuk meningkatkan transparansi pembukuan double-entry serta pengendalian internal COSO secara gratis (Rp 0).")
+        with t_ct:
+            st.write("**Kontak Resmi (Contact):** Tim Pengembang & Peneliti Sistem Akuntansi — Email: `admin@sia.ac.id` | Laboratorium Sistem Informasi Akuntansi.")
+        with t_pr:
+            st.write("**Kebijakan Privasi (Privacy Policy - UU PDP No. 27/2022):** Setiap transaksi pengguna diisolasi berdasarkan `Pemilik_Data_Email`. Tayangan iklan dicatat secara anonim tanpa menjual data pribadi pengguna kepada pihak ketiga.")
+        with t_ds:
+            st.write("**Sanggahan (Disclaimer):** Hasil analisis audit otomatis berfungsi sebagai alat bantu keputusan profesional akuntansi. Tautan bersponsor dan afiliasi ditandai secara eksplisit sesuai Etika Pariwara Indonesia.")
+        with t_ad:
+            cfg_now = muat_konfig_monetisasi()
+            st.code(f"google.com, {cfg_now.get('publisher_id', 'pub-9876543210987654')}, DIRECT, f08c47fec0942fa0", language="text")
+    st.markdown('</div>', unsafe_allow_html=True)
+
+
+def buat_template_excel_bytes():
+    df_tpl = pd.DataFrame([
+        {"No_Dokumen": "BKK-2026-201", "Tanggal": "2026-02-05 09:30", "Uraian_Kegiatan": "Kegiatan Operasional Lapangan", "Unit_Kerja": "Dit. Pengamanan", "Jenis_Transaksi": "Pengeluaran Operasional", "Nominal": 15000000, "Maker": "Operator Anda", "Approver": "Atasan Anda", "Kanal_Jurnal": "JK-Pengeluaran Kas", "Akun_Debit": "5101", "Akun_Kredit": "1102"},
+        {"No_Dokumen": "BKM-2026-202", "Tanggal": "2026-02-06 10:15", "Uraian_Kegiatan": "Penerimaan Dana Layanan", "Unit_Kerja": "Dit. Pengamanan", "Jenis_Transaksi": "Penerimaan Anggaran", "Nominal": 40000000, "Maker": "Operator Anda", "Approver": "Atasan Anda", "Kanal_Jurnal": "JK-Penerimaan Kas", "Akun_Debit": "1102", "Akun_Kredit": "4101"}
+    ])
     buf = io.BytesIO()
-    df_contoh = pd.DataFrame([
-        {"No_Bukti": "BKK-2026-101", "Waktu_Transaksi": "2026-02-01 09:30", "Kanal_Jurnal": "JK-Pengeluaran Kas", "Uraian": "Biaya Operasional Lapangan", "Mitra": "PT Sumber Makmur Utama", "Akun_Debit": "5101", "Akun_Kredit": "1102", "Nominal": 12500000, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno"},
-        {"No_Bukti": "BKM-2026-102", "Waktu_Transaksi": "2026-02-02 14:00", "Kanal_Jurnal": "JK-Penerimaan Kas", "Uraian": "Penerimaan Jasa & Retribusi", "Mitra": "PT Nusantara Sejahtera", "Akun_Debit": "1102", "Akun_Kredit": "4101", "Nominal": 28000000, "Maker": "Rina Marlina", "Approver": "Bambang Sutrisno"}
-    ])
-    df_panduan = pd.DataFrame([
-        {"Kolom": "No_Bukti", "Aturan": "Nomor dokumen unik (contoh: BKK-2026-101)"},
-        {"Kolom": "Waktu_Transaksi", "Aturan": "Format YYYY-MM-DD HH:MM"},
-        {"Kolom": "Kanal_Jurnal", "Aturan": "JK-Pengeluaran Kas / JK-Penerimaan Kas / JK-Penjualan / JK-Pembelian / Jurnal Umum"},
-        {"Kolom": "Akun_Debit & Akun_Kredit", "Aturan": "Kode COA 4 digit (1101, 1102, 1103, 1201, 2101, 3101, 4101, 5101)"},
-        {"Kolom": "Nominal", "Aturan": "Angka numerik positif tanpa huruf Rp"}
-    ])
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        df_contoh.to_excel(writer, sheet_name="Template_Input_Transaksi", index=False)
-        df_panduan.to_excel(writer, sheet_name="Petunjuk_Pengisian", index=False)
+        df_tpl.to_excel(writer, sheet_name="Template_Transaksi", index=False)
     return buf.getvalue()
 
-def buat_bytes_excel_semua(df_audit, df_gl, df_log):
-    """Mengekspor seluruh kertas kerja audit, Buku Besar, dan Jejak Audit ke 1 file Excel."""
+
+def buat_excel_semua_bytes(df_tx):
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        df_audit.to_excel(writer, sheet_name="Register_Audit_Transaksi", index=False)
-        df_gl.to_excel(writer, sheet_name="Buku_Besar_General_Ledger", index=False)
-        df_log.to_excel(writer, sheet_name="Jejak_Audit_dan_Histori", index=False)
+        df_tx.to_excel(writer, sheet_name="Register_Transaksi", index=False)
+        rekap_wf = df_tx.groupby("Status_Workflow")["Nominal"].agg(["count", "sum"]).reset_index()
+        rekap_wf.columns = ["Status_Workflow", "Jumlah_Transaksi", "Total_Nominal"]
+        rekap_wf.to_excel(writer, sheet_name="Rekap_Workflow", index=False)
     return buf.getvalue()
 
-def buat_bytes_pdf_semua(df_audit, df_gl, nama_user_cetak):
-    """Mencetak seluruh laporan Register Audit & Buku Besar ke dalam dokumen PDF siap cetak."""
+
+def buat_bytes_pdf_semua(df_tx, identitas_pemilik):
+    """Membangkitkan dokumen PDF seluruh transaksi dengan reset margin kiri eksplisit (anti-FPDFException)."""
     pdf = FPDF(orientation="L", unit="mm", format="A4")
-    pdf.set_margins(left=12, top=12, right=12)
     pdf.set_auto_page_break(auto=True, margin=12)
     pdf.add_page()
-    lebar_efektif_l = pdf.w - pdf.l_margin - pdf.r_margin
-    pdf.set_font("Helvetica", style="B", size=13)
-    pdf.multi_cell(lebar_efektif_l, 8, "LAPORAN LENGKAP ANALISIS SISTEM AKUNTANSI & AUDIT PENGENDALIAN INTERNAL")
+    lebar_efektif = pdf.w - pdf.l_margin - pdf.r_margin
+
+    pdf.set_font("Helvetica", style="B", size=12)
+    pdf.set_x(pdf.l_margin)
+    pdf.cell(lebar_efektif, 7, "LAPORAN REGISTER & AUDIT TRANSAKSI SISTEM AKUNTANSI", ln=True)
     pdf.set_font("Helvetica", size=9)
     pdf.set_x(pdf.l_margin)
-    pdf.multi_cell(lebar_efektif_l, 6, f"Dicetak oleh: {nama_user_cetak} | Waktu Cetak: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    pdf.cell(lebar_efektif, 5.5, f"Ruang Kerja: {identitas_pemilik} | Dicetak: {datetime.now().strftime('%Y-%m-%d %H:%M')} | Total: {len(df_tx)} Transaksi", ln=True)
     pdf.ln(3)
 
-    pdf.set_font("Helvetica", style="B", size=10)
+    pdf.set_font("Helvetica", style="B", size=8)
     pdf.set_x(pdf.l_margin)
-    pdf.multi_cell(lebar_efektif_l, 7, "1. REGISTER TRANSAKSI & HASIL AUDIT PENGENDALIAN INTERNAL")
-    pdf.set_font("Helvetica", size=8)
-    for _, r in df_audit.iterrows():
-        pdf.set_x(pdf.l_margin)
-        baris = f"{r['No_Jurnal']} | {r['No_Bukti']} | {r['Waktu_Transaksi']} | {r['Kanal_Jurnal']} | D:{r['Akun_Debit']} K:{r['Akun_Kredit']} | Rp {r['Nominal']:,.0f} | {r['Status_Workflow']}"
-        pdf.multi_cell(lebar_efektif_l, 5.5, baris.encode("latin-1", "replace").decode("latin-1"))
+    header_txt = "No. Jurnal | No. Dokumen | Tanggal | Kanal Jurnal | Nominal | Status Workflow | Catatan Audit"
+    pdf.multi_cell(lebar_efektif, 5, header_txt)
+    pdf.set_x(pdf.l_margin)
+    pdf.cell(lebar_efektif, 2, "-" * 115, ln=True)
 
-    pdf.ln(4)
-    pdf.set_font("Helvetica", style="B", size=10)
-    pdf.set_x(pdf.l_margin)
-    pdf.multi_cell(lebar_efektif_l, 7, "2. BUKU BESAR (GENERAL LEDGER) & NERACA SALDO AKHIR")
-    pdf.set_font("Helvetica", size=8)
-    for _, g in df_gl.iterrows():
+    pdf.set_font("Helvetica", size=7.8)
+    for _, r in df_tx.iterrows():
         pdf.set_x(pdf.l_margin)
-        baris_gl = f"{g['Kode_Akun']} - {g['Nama_Akun']} ({g['Kategori']}) | Mutasi D: Rp {g['Mutasi_Debit']:,.0f} | Mutasi K: Rp {g['Mutasi_Kredit']:,.0f} | Akhir D: Rp {g['Saldo_Akhir_Debit']:,.0f} | Akhir K: Rp {g['Saldo_Akhir_Kredit']:,.0f}"
-        pdf.multi_cell(lebar_efektif_l, 5.5, baris_gl.encode("latin-1", "replace").decode("latin-1"))
+        baris = f"{r['No_Jurnal']} | {r['No_Dokumen']} | {r['Tanggal']} | {r['Kanal_Jurnal']} | {format_rp(r['Nominal'])} | {r['Status_Workflow']} | {r['Catatan_Audit']}"
+        baris_aman = baris.encode("latin-1", "replace").decode("latin-1")
+        pdf.multi_cell(lebar_efektif, 4.8, baris_aman)
 
     return bytes(pdf.output())
 
-# Daftar kata kunci terlarang sesuai UUD 1945, UU ITE, UU Perlindungan Konsumen, UU P2SK & Regulasi Komdigi/OJK
-KATA_KUNCI_TERLARANG_REGULASI = [
-    "judi", "slot", "gacor", "togel", "casino", "taruhan", "betting",
-    "pinjol ilegal", "tanpa ojk", "investasi bodong", "ponzi", "money game",
-    "pornografi", "dewasa", "sara", "hoaks", "narkoba", "obat ilegal", "tanpa bpom"
-]
-
-def validasi_kepatuhan_hukum_monetisasi(teks_judul, teks_url, teks_mitra=""):
-    """
-    Memvalidasi materi iklan & afiliasi agar 100% patuh terhadap:
-    - UUD NRI 1945 (Pasal 28D Kepastian Hukum & Pasal 33 Ekonomi Berkelanjutan)
-    - UU No. 1/2024 (UU ITE - Larangan Konten Melanggar Kesusilaan & Perjudian)
-    - UU No. 27/2022 (UU Pelindungan Data Pribadi - Tanpa Scraping Data Pribadi)
-    - UU No. 8/1999 (UU Perlindungan Konsumen - Larangan Iklan Menyesatkan)
-    - PP No. 80/2019 (PMSE) & Ketentuan OJK/BPOM/Komdigi.
-    """
-    gabungan = f"{teks_judul} {teks_url} {teks_mitra}".lower()
-    pelanggaran = [kata for kata in KATA_KUNCI_TERLARANG_REGULASI if kata in gabungan]
-    if pelanggaran:
-        return False, f"DITOLAK REGULASI: Terdeteksi kata kunci terlarang ({', '.join(pelanggaran)}) yang bertentangan dengan UU ITE / UU Perlindungan Konsumen / OJK."
-    if teks_url.strip() and not (teks_url.strip().startswith("https://") or teks_url.strip().startswith("http://")):
-        return False, "DITOLAK REGULASI: Tautan wajib menggunakan protokol standar web yang sah (https://)."
-    return True, "LOLOS UJI KEPATUHAN HUKUM & ETIKA PARIWARA INDONESIA (EPI)"
-
-def catat_event_monetisasi(kanal, kode_item, keterangan, estimasi_rp, email_user="publik"):
-    """Mencatat setiap tayangan iklan (CPM), klik iklan (CPC), atau klik afiliasi tanpa menyimpan data sensitif PDP."""
-    baris_m = pd.DataFrame([{
-        "Timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "Kanal_Monetisasi": kanal,
-        "Kode_Item": kode_item,
-        "Keterangan": keterangan,
-        "Estimasi_Pendapatan_Rp": float(estimasi_rp),
-        "Status_Regulasi": "Patuh UU ITE, UU PDP & PP PMSE",
-        "User_Interaksi": "Anonim (Patuh UU PDP)" if email_user == "pengunjung_publik" else email_user
-    }])
-    if os.path.exists(MONETIZE_LOG_FILE):
-        df_m_lama = pd.read_csv(MONETIZE_LOG_FILE)
-        pd.concat([baris_m, df_m_lama], ignore_index=True).to_csv(MONETIZE_LOG_FILE, index=False)
-    else:
-        baris_m.to_csv(MONETIZE_LOG_FILE, index=False)
-
-def render_panel_monetisasi_web(cfg_mon, email_pengunjung="publik"):
-    """Menampilkan slot Iklan Display (CPM/CPC) dan Kartu Afiliasi yang patuh UUD 1945, UU ITE, UU PDP & UU Perlindungan Konsumen."""
-    if not cfg_mon.get("adsense_aktif", True) and not cfg_mon.get("afiliasi_aktif", True):
-        return
-    st.divider()
-    st.markdown("### 💼 Mitra Sponsor Edukasi (AdSense CPM/CPC) & Katalog Afiliasi Resmi")
-    st.caption(
-        "⚖️ **Kepatuhan Hukum & Transparansi (UU No. 8/1999 Perlindungan Konsumen, UU No. 1/2024 ITE, UU No. 27/2022 PDP & PP No. 80/2019 PMSE):** "
-        "Seluruh materi iklan dan tautan afiliasi telah melalui kurasi edukasi akuntansi/perpajakan, bebas dari konten terlarang (judi daring, pinjol ilegal, skema ponzi), "
-        "dan tidak memperjualbelikan data pribadi pengguna."
-    )
-    col_ad, col_aff = st.columns([1.05, 1.35], gap="large")
-
-    with col_ad:
-        if cfg_mon.get("adsense_aktif", True):
-            if f"impresi_tercatat_{email_pengunjung}" not in st.session_state:
-                cpm_per_tayang = float(cfg_mon.get("tarif_cpm_rp", 18500.0)) / 1000.0
-                catat_event_monetisasi("Iklan Display (CPM)", cfg_mon.get("slot_id_header", "ADS-01"), "Tayangan Banner AdSense", cpm_per_tayang, email_pengunjung)
-                st.session_state[f"impresi_tercatat_{email_pengunjung}"] = True
-
-            st.markdown(f"""
-            <div style="background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%); border: 1px dashed #64748b; border-radius: 12px; padding: 1rem;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem;">
-                    <span style="font-size:0.7rem; font-weight:700; color:#475569; background:#cbd5e1; padding:2px 8px; border-radius:999px;">IKLAN BERSPONSOR • GOOGLE ADSENSE</span>
-                    <span style="font-size:0.68rem; color:#64748b; font-family:monospace;">Pub: {cfg_mon.get('publisher_id', '-')}</span>
-                </div>
-                <div style="font-size:0.95rem; font-weight:700; color:#0f172a; margin-bottom:0.25rem;">
-                    Solusi Otomatisasi Audit & Perpajakan Korporasi Terpadu
-                </div>
-                <p style="font-size:0.78rem; color:#334155; margin-bottom:0.65rem;">
-                    Tingkatkan efisiensi pelaporan keuangan & kepatuhan audit berbasis standar akuntansi terkini.
-                </p>
-                <div style="font-size:0.7rem; color:#475569;">
-                    Skema Monetisasi Sah: <strong>CPM Rp {cfg_mon.get('tarif_cpm_rp', 0):,.0f}/1.000 tayang</strong> | <strong>CPC Rp {cfg_mon.get('tarif_cpc_rp', 0):,.0f}/klik</strong>
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
-            if st.button("🔗 Kunjungi Sponsor Iklan (Simulasi Klik CPC)", key=f"btn_cpc_{email_pengunjung}", use_container_width=True):
-                cpc_val = float(cfg_mon.get("tarif_cpc_rp", 2400.0))
-                catat_event_monetisasi("Iklan Klik (CPC)", cfg_mon.get("slot_id_header", "ADS-01"), "Klik Iklan Display AdSense", cpc_val, email_pengunjung)
-                st.success(f"Interaksi klik iklan tercatat (+Rp {cpc_val:,.0f} estimasi CPC — Patuh Regulasi).")
-
-    with col_aff:
-        if cfg_mon.get("afiliasi_aktif", True):
-            st.markdown("**🤝 Rekomendasi Produk & Literatur Akuntansi (Tautan Afiliasi / Affiliate Marketing):**")
-            for idx_a, prod in enumerate(cfg_mon.get("produk_afiliasi", [])):
-                lolos_reg, _ = validasi_kepatuhan_hukum_monetisasi(prod.get("judul", ""), prod.get("url", ""), prod.get("mitra", ""))
-                if not lolos_reg:
-                    continue
-                est_komisi = float(prod.get("harga_rp", 0)) * (float(prod.get("komisi_persen", 0)) / 100.0)
-                ac1, ac2 = st.columns([2.4, 1.0])
-                baris_info_aff = (
-                    f"**{prod['judul']}**  \n"
-                    f"<span style='font-size:0.76rem; color:#475569;'>Mitra: {prod['mitra']} • Harga: Rp {prod['harga_rp']:,.0f} • "
-                    f"Komisi Afiliasi: {prod['komisi_persen']}% • <em>Disclosure: Tautan Afiliasi Resmi</em></span>"
-                )
-                ac1.markdown(baris_info_aff, unsafe_allow_html=True)
-                if ac2.button(f"🛒 Cek Produk ({prod['kode']})", key=f"aff_{email_pengunjung}_{idx_a}", use_container_width=True):
-                    catat_event_monetisasi("Afiliasi (Affiliate)", prod["kode"], prod["judul"], est_komisi, email_pengunjung)
-                    st.info(f"Tautan afiliasi dibuka: `{prod['url']}` (Potensi komisi: Rp {est_komisi:,.0f})")
-
-# Memuat dataset produksi & menjalankan mesin audit
-mtime_db = os.path.getmtime(DB_FILE) if os.path.exists(DB_FILE) else 0.0
-df_semua_transaksi = muat_transaksi_tercache(mtime_db)
-df_coa_sistem = dapatkan_coa_standar()
-konfigurasi_monetisasi = muat_konfigurasi_monetisasi()
-
-# Header Utama Aplikasi
-st.markdown("""
-<div class="hero-sia">
-    <div class="badge-pill">LABORATORIUM ANALISIS SISTEM AKUNTANSI • ISOLASI INDIVIDU USER & AUDIT OTOMATIS</div>
-    <h1>🛡️ SIA-Analyzer Pro — Aplikasi Analisis Sistem Akuntansi</h1>
-    <p>Pengendalian Internal 8 Aturan • Buku Besar Otomatis • Isolasi Data Per Individu • Monetisasi Taat Hukum</p>
-</div>
-""", unsafe_allow_html=True)
 
 # ==============================================================================
-# FASE A: HALAMAN UTAMA SEBELUM LOGIN
-# Hanya menampilkan Manajemen & Audit Register Transaksi Interaktif + Portal Login
+# INISIALISASI SESSION STATE
 # ==============================================================================
-if "user_login" not in st.session_state or st.session_state["user_login"] is None:
-    df_audit_publik, _ = evaluasi_audit_transaksi(df_semua_transaksi, df_coa_sistem)
+if "user_aktif" not in st.session_state:
+    st.session_state["user_aktif"] = None
+if "ceklis_all_tx" not in st.session_state:
+    st.session_state["ceklis_all_tx"] = False
+if "ceklis_all_adm" not in st.session_state:
+    st.session_state["ceklis_all_adm"] = False
+if "ceklis_all_usr" not in st.session_state:
+    st.session_state["ceklis_all_usr"] = False
 
-    col_pub_kiri, col_pub_kanan = st.columns([2.1, 1.0], gap="large")
+df_transaksi_all = muat_transaksi_persisten()
+cfg_monetisasi = muat_konfig_monetisasi()
 
-    with col_pub_kiri:
-        st.subheader("🔍 Manajemen & Audit Register Transaksi Interaktif (Pratinjau Publik)")
-        st.caption("Silakan gunakan pencarian, filter ceklist Status Workflow & Kanal Jurnal, serta fitur Ceklis / Ceklis All. Masuk (Login) untuk mengelola ruang kerja transaksi individu Anda.")
+# ==============================================================================
+# GERBANG 1: HALAMAN UTAMA SEBELUM LOGIN (HANYA REGISTER TRANSAKSI + LOGIN/DAFTAR)
+# ==============================================================================
+if st.session_state["user_aktif"] is None:
+    st.markdown("""
+    <div class="hero-banner">
+        <h2>🛡️ SIA-Analyzer Pro — Aplikasi Analisis Sistem Akuntansi (100% Bebas Biaya)</h2>
+        <p>Pratinjau Publik Manajemen & Audit Register Transaksi Interaktif • Registrasi Akun & Seluruh Aktivitas Analisis Akuntansi Gratis (Rp 0)</p>
+    </div>
+    """, unsafe_allow_html=True)
 
-        kata_cari_pub = st.text_input("🔎 Pencarian Cepat Transaksi (No. Jurnal, No. Bukti, Uraian, Mitra)", placeholder="Ketik kata kunci...", key="cari_publik")
+    col_pub, col_auth = st.columns([2.25, 1], gap="large")
 
-        fc1, fc2 = st.columns(2)
-        with fc1:
-            st.markdown("**Filter Status Workflow (Pilihan Ceklist):**")
-            opsi_wf = ["DISETUJUI / POSTED", "TERVALIDASI", "DRAFT / TERIMPOR", "TERTANDA ANOMALI / DITOLAK"]
-            wf_terpilih_pub = []
-            for st_w in opsi_wf:
-                jml_w = int((df_audit_publik["Status_Workflow"] == st_w).sum())
-                if st.checkbox(f"{st_w} ({jml_w})", value=True, key=f"pub_wf_{st_w}"):
-                    wf_terpilih_pub.append(st_w)
+    # Kiri: Hanya Manajemen & Audit Register Transaksi Interaktif (Mode Pratinjau Publik)
+    with col_pub:
+        st.subheader("📋 Manajemen & Audit Register Transaksi Interaktif (Pratinjau Publik)")
+        st.caption("Sebelum login, halaman utama menampilkan pratinjau register transaksi interaktif. Masuk (Login) atau Daftar Gratis (Rp 0) di panel kanan untuk mengelola ruang kerja transaksi pribadi Anda.")
 
-        with fc2:
-            st.markdown("**Filter Kanal Jurnal (Pilihan Ceklist):**")
-            opsi_kanal = sorted(df_audit_publik["Kanal_Jurnal"].unique().tolist())
-            kanal_terpilih_pub = []
-            for kn in opsi_kanal:
-                jml_k = int((df_audit_publik["Kanal_Jurnal"] == kn).sum())
-                if st.checkbox(f"{kn} ({jml_k})", value=True, key=f"pub_kn_{kn}"):
-                    kanal_terpilih_pub.append(kn)
+        p_cari, p_wf, p_kanal = st.columns([1.2, 1, 1])
+        with p_cari:
+            q_pub = st.text_input("🔍 Pencarian Transaksi", placeholder="Cari No. Jurnal, Dokumen, Uraian...", key="q_pub")
+        with p_wf:
+            opsi_wf_pub = sorted(df_transaksi_all["Status_Workflow"].dropna().unique().tolist())
+            pilih_wf_pub = st.multiselect("✅ Filter Status Workflow (Ceklist)", opsi_wf_pub, default=opsi_wf_pub, key="wf_pub")
+        with p_kanal:
+            opsi_kn_pub = sorted(df_transaksi_all["Kanal_Jurnal"].dropna().unique().tolist())
+            pilih_kn_pub = st.multiselect("🗂️ Filter Kanal Jurnal (Ceklist)", opsi_kn_pub, default=opsi_kn_pub, key="kn_pub")
 
-        df_tampil_pub = df_audit_publik[
-            df_audit_publik["Status_Workflow"].isin(wf_terpilih_pub) &
-            df_audit_publik["Kanal_Jurnal"].isin(kanal_terpilih_pub)
+        df_pub_view = df_transaksi_all[
+            df_transaksi_all["Status_Workflow"].isin(pilih_wf_pub) &
+            df_transaksi_all["Kanal_Jurnal"].isin(pilih_kn_pub)
         ].copy()
+        if q_pub.strip():
+            mask_q = df_pub_view.apply(lambda r: q_pub.lower() in " ".join(r.astype(str)).lower(), axis=1)
+            df_pub_view = df_pub_view[mask_q]
 
-        if kata_cari_pub.strip():
-            q_low = kata_cari_pub.strip().lower()
-            mask_q = df_tampil_pub.apply(lambda r: q_low in " ".join(r.astype(str)).lower(), axis=1)
-            df_tampil_pub = df_tampil_pub[mask_q]
+        cb_pub1, cb_pub2 = st.columns([1, 3])
+        with cb_pub1:
+            if st.button("☑️ Ceklis All / Batal", key="btn_ca_pub", use_container_width=True):
+                st.session_state["ceklis_all_tx"] = not st.session_state["ceklis_all_tx"]
+        with cb_pub2:
+            st.info(f"Menampilkan **{len(df_pub_view)}** dari **{len(df_transaksi_all)}** transaksi teraudit | Total Nominal: **{format_rp(df_pub_view['Nominal'].sum())}**")
 
-        cb1, cb2, cb3 = st.columns([1, 1, 2])
-        if cb1.button("☑️ Ceklis All", key="pub_ceklis_all", use_container_width=True):
-            st.session_state["pub_ceklis_state"] = True
-        if cb2.button("⬜ Batal Ceklis All", key="pub_batal_all", use_container_width=True):
-            st.session_state["pub_ceklis_state"] = False
+        df_pub_ed = df_pub_view[["No_Jurnal", "No_Dokumen", "Tanggal", "Uraian_Kegiatan", "Kanal_Jurnal", "Nominal", "Status_Workflow"]].copy()
+        df_pub_ed.insert(0, "Ceklis", st.session_state["ceklis_all_tx"])
+        st.data_editor(df_pub_ed, use_container_width=True, hide_index=True, disabled=[c for c in df_pub_ed.columns if c != "Ceklis"], key="grid_pub")
 
-        df_tampil_pub.insert(0, "Ceklis", st.session_state.get("pub_ceklis_state", False))
-        df_ed_pub = st.data_editor(
-            df_tampil_pub[["Ceklis", "No_Jurnal", "No_Bukti", "Waktu_Transaksi", "Kanal_Jurnal", "Uraian", "Mitra", "Nominal", "Status_Workflow"]],
-            use_container_width=True, hide_index=True, key="editor_publik"
-        )
-        cb3.info(f"Terpilih: **{int(df_ed_pub['Ceklis'].sum())}** dari **{len(df_ed_pub)}** baris")
-
-    with col_pub_kanan:
-        st.subheader("🔐 Portal Login & Registrasi User")
-        tab_login, tab_reg = st.tabs(["🔑 Masuk (Login)", "📝 Registrasi User Baru"])
+    # Kanan: Portal Login & Registrasi User Baru (Nama & Email — 100% Bebas Biaya)
+    with col_auth:
+        st.subheader("🔐 Gerbang Akses Pengguna")
+        tab_login, tab_reg = st.tabs(["Masuk (Login)", "Registrasi User (Gratis)"])
 
         with tab_login:
-            with st.form("form_login_utama"):
-                email_in = st.text_input("Alamat Email", placeholder="admin@sia.ac.id")
-                pass_in = st.text_input("Kata Sandi", type="password", placeholder="••••••••")
-                submit_login = st.form_submit_button("Masuk ke Ruang Kerja Individu", type="primary", use_container_width=True)
-                if submit_login:
-                    daftar_u = muat_users()
-                    cocok = next((u for u in daftar_u if u["email"].lower() == email_in.strip().lower() and u["password_hash"] == hash_sandi(pass_in)), None)
-                    if cocok and cocok.get("aktif", True):
-                        st.session_state["user_login"] = cocok
-                        catat_audit_trail(cocok["nama"], "Login Sistem", "Portal Web", "BERHASIL", email_user=cocok["email"])
+            daftar_u = muat_users_persisten()
+            with st.form("form_login_sia"):
+                email_in = st.text_input("Email Terdaftar", placeholder="contoh: dosen@sia.ac.id")
+                st.caption("Akun Demo Uji Coba (Bebas Biaya):  \n• Admin: `admin@sia.ac.id`  \n• Operator: `operator@sia.ac.id`  \n• User: `dosen@sia.ac.id`")
+                submitted_login = st.form_submit_button("Masuk ke Ruang Kerja Akuntansi", use_container_width=True)
+                if submitted_login:
+                    em_clean = email_in.strip().lower()
+                    cocok = next((u for u in daftar_u if u["email"].lower() == em_clean and u.get("aktif", True)), None)
+                    if cocok:
+                        st.session_state["user_aktif"] = cocok
+                        catat_audit_trail(cocok["nama"], "Login Sistem", f"Masuk sebagai {cocok['role']}", "BERHASIL", email_user=cocok["email"])
                         st.rerun()
                     else:
-                        st.error("Email atau kata sandi tidak valid / akun nonaktif.")
-            st.caption("Akun Demo Uji Coba:  \n• **Admin**: `admin@sia.ac.id` / `admin123`  \n• **Operator**: `operator@sia.ac.id` / `operator123`")
+                        st.error("Email tidak ditemukan atau akun nonaktif. Silakan daftar gratis pada tab Registrasi User.")
 
         with tab_reg:
+            st.info("✨ **Layanan 100% Bebas Biaya (Gratis / Rp 0):** Pendaftaran akun baru maupun seluruh aktivitas pencatatan, unggah Excel, audit otomatis, dan ekspor PDF/Excel tidak dipungut biaya apa pun.")
             with st.form("form_registrasi_user"):
-                reg_nama = st.text_input("Nama Lengkap", placeholder="Contoh: Budi Santoso, S.Ak")
-                reg_email = st.text_input("Alamat Email", placeholder="budi@kampus.ac.id")
-                reg_pass = st.text_input("Buat Kata Sandi", type="password")
-                submit_reg = st.form_submit_button("Daftar Akun Individu Baru", use_container_width=True)
-                if submit_reg:
-                    if not reg_nama.strip() or "@" not in reg_email or len(reg_pass) < 4:
-                        st.warning("Lengkapi Nama, Email valid, dan Kata Sandi minimal 4 karakter.")
+                reg_nama = st.text_input("Nama Lengkap", placeholder="Masukkan nama lengkap Anda...")
+                reg_email = st.text_input("Alamat Email", placeholder="nama@domain.ac.id")
+                submitted_reg = st.form_submit_button("Daftar Gratis & Simpan Akun (Rp 0)", use_container_width=True)
+                if submitted_reg:
+                    if not reg_nama.strip() or "@" not in reg_email:
+                        st.warning("Harap isi Nama Lengkap dan alamat Email yang valid.")
                     else:
-                        daftar_u = muat_users()
-                        if any(u["email"].lower() == reg_email.strip().lower() for u in daftar_u):
-                            st.error("Alamat email sudah terdaftar. Silakan langsung login.")
+                        em_baru = reg_email.strip().lower()
+                        daftar_terkini = muat_users_persisten()
+                        if any(u["email"].lower() == em_baru for u in daftar_terkini):
+                            st.error("Alamat email sudah terdaftar. Silakan langsung masuk pada tab Login.")
                         else:
                             user_baru = {
                                 "nama": reg_nama.strip(),
-                                "email": reg_email.strip().lower(),
-                                "password_hash": hash_sandi(reg_pass),
-                                "role": "OPERATOR",
-                                "aktif": True
+                                "email": em_baru,
+                                "role": "USER",
+                                "aktif": True,
+                                "biaya_layanan": "Gratis (Rp 0)",
+                                "sumber_daftar": "Registrasi Mandiri",
+                                "waktu_daftar": datetime.now().strftime("%Y-%m-%d %H:%M")
                             }
-                            daftar_u.append(user_baru)
-                            simpan_users(daftar_u)
-                            catat_audit_trail(user_baru["nama"], "Registrasi User Baru", user_baru["email"], "TERDAFTAR", email_user=user_baru["email"])
-                            st.success("Registrasi berhasil! Silakan masuk pada tab Login menggunakan email Anda.")
+                            daftar_terkini.append(user_baru)
+                            simpan_users_persisten(daftar_terkini)
+                            catat_audit_trail(user_baru["nama"], "Registrasi User Baru (Gratis)", user_baru["email"], "TERSIMPAN", email_user=user_baru["email"])
+                            st.success(f"Data registrasi atas nama **{user_baru['nama']}** (`{user_baru['email']}`) berhasil tersimpan permanen tanpa biaya (Rp 0)! Silakan masuk pada tab Login.")
 
-    render_panel_monetisasi_web(konfigurasi_monetisasi, email_pengunjung="pengunjung_publik")
+    render_slot_iklan_dan_afiliasi(cfg_monetisasi)
+    render_footer_legal()
     st.stop()
 
 # ==============================================================================
-# FASE B: RUANG KERJA OPERASIONAL PENUH PASCA-LOGIN (ISOLASI PER INDIVIDU USER)
+# GERBANG 2: RUANG KERJA TERISOLASI PER INDIVIDU USER (SETELAH LOGIN)
 # ==============================================================================
-user_login = st.session_state["user_login"]
-nama_aktor_aktif = user_login["nama"]
+user_login = st.session_state["user_aktif"]
+peran_aktif = user_login.get("role", "USER")
 
-# Sidebar Profil & Isolasi Ruang Kerja Individu
 with st.sidebar:
-    st.markdown(f"### 👤 {user_login['nama']}")
-    st.caption(f"Email: `{user_login['email']}`  \nPeran: **{user_login['role']}**")
-    mode_ruang_kerja = "Individu Pribadi (Terisolasi)"
-    if user_login["role"] == "ADMIN":
-        mode_ruang_kerja = st.radio(
-            "Mode Cakupan Data:",
-            ["Individu Pribadi (Terisolasi)", "Konsolidasi Lintas User (Supervisor Admin)"]
-        )
+    st.markdown("### 👤 Profil Pengguna Aktif")
+    st.success(f"**{user_login['nama']}**  \nEmail: `{user_login['email']}`  \nPeran: **{peran_aktif}** | Biaya: **Gratis (Rp 0)**")
+    mode_admin_global = False
+    if peran_aktif == "ADMIN":
+        mode_admin_global = st.checkbox("🌐 Mode Pantau Seluruh User (Admin)", value=False)
     if st.button("🚪 Keluar (Logout)", use_container_width=True):
-        catat_audit_trail(nama_aktor_aktif, "Logout Sistem", "Portal Web", "KELUAR", email_user=user_login["email"])
-        st.session_state["user_login"] = None
+        catat_audit_trail(user_login["nama"], "Logout Sistem", "Keluar dari sesi kerja", "SELESAI", email_user=user_login["email"])
+        st.session_state["user_aktif"] = None
         st.rerun()
+    st.divider()
+    st.caption("🔒 **Isolasi Data Individual:** Setiap transaksi diikat pada `Pemilik_Data_Email` sehingga berfungsi sebagai alat bantu sistem akuntansi pribadi yang aman & bebas biaya.")
 
-# Isolasi data transaksi per individu user sebagai alat bantu sistem akuntansi pribadi
-if user_login["role"] == "ADMIN" and mode_ruang_kerja == "Konsolidasi Lintas User (Supervisor Admin)":
-    df_db = df_semua_transaksi.copy()
-    label_ruang_kerja = "Mode Konsolidasi Seluruh User (Admin)"
+# Menyaring data transaksi khusus milik individu user yang sedang login (kecuali Admin memilih pantau global)
+if peran_aktif == "ADMIN" and mode_admin_global:
+    df_kerja_user = df_transaksi_all.copy()
+    label_isolasi = "Mode Administrator (Memantau Lintas Individu User)"
 else:
-    df_db = df_semua_transaksi[df_semua_transaksi["Pemilik_Data_Email"].str.lower() == user_login["email"].lower()].copy()
-    label_ruang_kerja = f"Ruang Kerja Individu: {user_login['email']}"
+    df_kerja_user = df_transaksi_all[df_transaksi_all["Pemilik_Data_Email"].str.lower() == user_login["email"].lower()].copy()
+    label_isolasi = f"Ruang Kerja Terisolasi Milik: {user_login['email']}"
 
-df_hasil_audit, df_gl = evaluasi_audit_transaksi(df_db, df_coa_sistem)
-df_log_histori = pd.read_csv(AUDIT_LOG_FILE) if os.path.exists(AUDIT_LOG_FILE) else pd.DataFrame()
+st.markdown(f"""
+<div class="hero-banner">
+    <h2>🛡️ SIA-Analyzer Pro — Ruang Kerja Sistem Akuntansi Individual (Bebas Biaya)</h2>
+    <p>{label_isolasi} • Peran: {peran_aktif} • Seluruh Aktivitas Analisis & Ekspor Gratis (Rp 0)</p>
+</div>
+""", unsafe_allow_html=True)
 
-# KPI Ringkasan Ruang Kerja Individu
-tot_nominal_individu = float(df_hasil_audit["Nominal"].sum()) if not df_hasil_audit.empty else 0.0
-jml_posted = int((df_hasil_audit["Status_Workflow"] == "DISETUJUI / POSTED").sum()) if not df_hasil_audit.empty else 0
-jml_anomali = int((df_hasil_audit["Status_Workflow"] == "TERTANDA ANOMALI / DITOLAK").sum()) if not df_hasil_audit.empty else 0
+# Kartu Metrik Ringkas
+m1, m2, m3, m4 = st.columns(4)
+m1.metric("Total Transaksi Saya", f"{len(df_kerja_user)} Entri")
+m2.metric("Terposting (POSTED)", f"{int((df_kerja_user['Status_Workflow'] == 'DISETUJUI / POSTED').sum())} Entri")
+m3.metric("Total Nominal Transaksi", format_rp(df_kerja_user["Nominal"].sum()))
+m4.metric("Biaya Layanan Akun", "Gratis (Rp 0)")
 
-k1, k2, k3, k4 = st.columns(4)
-k1.metric("Cakupan Ruang Kerja", f"{len(df_hasil_audit)} Transaksi", label_ruang_kerja)
-k2.metric("Total Nilai Transaksi", f"Rp {tot_nominal_individu:,.0f}")
-k3.metric("Jurnal Terposting (Posted)", f"{jml_posted} Jurnal")
-k4.metric("Catatan Audit / Anomali", f"{jml_anomali} Temuan")
-
-# Bilah Tombol Ekspor & Template Gabung Data Excel (.xlsx)
-ex1, ex2, ex3 = st.columns([1.2, 1.0, 1.0])
-ex1.download_button(
-    label="📥 Download Template Gabung Data Excel (.xlsx)",
-    data=buat_bytes_template_excel(),
-    file_name="Template_Gabung_Data_Transaksi.xlsx",
-    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    use_container_width=True
-)
-ex2.download_button(
-    label="🖨️ Cetak PDF Semua",
-    data=buat_bytes_pdf_semua(df_hasil_audit, df_gl, nama_aktor_aktif),
-    file_name=f"Laporan_Lengkap_SIA_{user_login['email']}.pdf",
-    mime="application/pdf",
-    use_container_width=True
-)
-ex3.download_button(
-    label="📥 Download Excel Semua",
-    data=buat_bytes_excel_semua(df_hasil_audit, df_gl, df_log_histori),
-    file_name=f"Data_Lengkap_SIA_{user_login['email']}.xlsx",
-    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    use_container_width=True
-)
-
-# Susunan Tab Navigasi Utama
-judul_tabs = [
-    "📋 1. Register Transaksi, Filter Ceklist, Edit & Hapus",
+# Susunan Tab Navigasi Lengkap
+daftar_tab_judul = [
+    "📋 1. Register Transaksi & Impor Excel",
     "📚 2. Buku Besar (General Ledger)",
-    "📊 3. Statistik & Visualisasi Data",
+    "📊 3. Analisis Statistik & Visualisasi",
     "🛡️ 4. Jejak Audit & Grafik Histori User"
 ]
-if user_login["role"] == "ADMIN":
-    judul_tabs.append("👥 5. Manajemen Admin & Operator")
-    judul_tabs.append("💰 6. Monetisasi (AdSense & Afiliasi)")
+if peran_aktif == "ADMIN":
+    daftar_tab_judul.extend([
+        "👥 5. Manajemen Admin & Operator",
+        "💰 6. Monetisasi (AdSense & Afiliasi)"
+    ])
 
-tabs_utama = st.tabs(judul_tabs)
+tabs_utama = st.tabs(daftar_tab_judul)
 
-# ==============================================================================
-# TAB 1: REGISTER TRANSAKSI INTERAKTIF (GABUNG EXCEL, FILTER CEKLIS, EDIT, HAPUS)
-# ==============================================================================
+# ------------------------------------------------------------------------------
+# TAB 1: MANAJEMEN TRANSAKSI, TEMPLATE EXCEL, GABUNG EXCEL, EDIT, HAPUS, PDF/XLS
+# ------------------------------------------------------------------------------
 with tabs_utama[0]:
-    with st.expander("📤 Unggah & Gabung Data Excel Transaksi (.xlsx) ke Ruang Kerja Individu Anda", expanded=False):
-        file_upload_xlsx = st.file_uploader("Pilih file Excel (.xlsx) sesuai format Template Gabung Data:", type=["xlsx"], key="upload_gabung_xlsx")
-        if file_upload_xlsx is not None:
-            if st.button("➕ Gabungkan ke Database Individu Saya", type="primary"):
-                try:
-                    df_baru_up = pd.read_excel(file_upload_xlsx)
-                    kolom_wajib = ["No_Bukti", "Waktu_Transaksi", "Kanal_Jurnal", "Uraian", "Mitra", "Akun_Debit", "Akun_Kredit", "Nominal"]
-                    kurang = [k for k in kolom_wajib if k not in df_baru_up.columns]
-                    if kurang:
-                        st.error(f"Kolom wajib tidak ditemukan pada file unggahan: {', '.join(kurang)}")
+    st.subheader("📥 Unduh Template, Gabung Data Excel & Ekspor Laporan")
+    b1, b2, b3 = st.columns(3)
+    with b1:
+        st.download_button(
+            label="📥 Download Template Gabung Data Excel (.xlsx)",
+            data=buat_template_excel_bytes(),
+            file_name="Template_Gabung_Data_Transaksi.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True
+        )
+    with b2:
+        st.download_button(
+            label="📥 Download Excel Semua Transaksi (.xlsx)",
+            data=buat_excel_semua_bytes(df_kerja_user),
+            file_name=f"SIA_Data_Transaksi_{user_login['email'].split('@')[0]}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True
+        )
+    with b3:
+        st.download_button(
+            label="🖨️ Cetak PDF Semua Transaksi (.pdf)",
+            data=buat_bytes_pdf_semua(df_kerja_user, user_login["email"]),
+            file_name=f"SIA_Laporan_PDF_{user_login['email'].split('@')[0]}.pdf",
+            mime="application/pdf",
+            use_container_width=True
+        )
+
+    with st.expander("➕ Unggah & Gabung Data Excel Transaksi (.xlsx) ke Ruang Kerja Pribadi (Gratis Rp 0)"):
+        file_up = st.file_uploader("Pilih file Excel (.xlsx) sesuai format Template", type=["xlsx"], key="up_xlsx_user")
+        if file_up is not None and st.button("🚀 Proses, Audit & Gabungkan Data Sekarang", key="btn_gabung_xlsx"):
+            try:
+                df_baru_up = pd.read_excel(file_up)
+                baris_hasil_up = []
+                nomor_urut_mulai = len(df_transaksi_all) + 1
+                for i_up, r_up in df_baru_up.iterrows():
+                    nom_v = float(r_up.get("Nominal", 0))
+                    if nom_v <= 0:
+                        continue
+                    mk = str(r_up.get("Maker", user_login["nama"])).strip()
+                    ap = str(r_up.get("Approver", "")).strip() if pd.notna(r_up.get("Approver", "")) else ""
+                    if not ap:
+                        st_wf, cat_a = "TERVALIDASI", "Menunggu Otorisasi Approver"
+                    elif mk.lower() == ap.lower():
+                        st_wf, cat_a = "TERTANDA ANOMALI / DITOLAK", "Pelanggaran SoD (Maker = Approver)"
                     else:
-                        df_baru_up["Maker"] = df_baru_up.get("Maker", nama_aktor_aktif)
-                        df_baru_up["Approver"] = df_baru_up.get("Approver", "Bambang Sutrisno")
-                        df_baru_up["Tipe_Jurnal"] = "NORMAL"
-                        df_baru_up["Status_Workflow"] = "DISETUJUI / POSTED"
-                        df_baru_up["Pemilik_Data_Email"] = user_login["email"]
-                        mulai_id = len(df_semua_transaksi) + 1
-                        df_baru_up["No_Jurnal"] = [f"JRN-2026-{mulai_id + i:04d}" for i in range(len(df_baru_up))]
+                        st_wf, cat_a = "DISETUJUI / POSTED", "Valid & Patuh Kontrol COSO"
 
-                        df_gabungan = pd.concat([df_semua_transaksi, df_baru_up[df_semua_transaksi.columns]], ignore_index=True)
-                        simpan_transaksi_persisten(df_gabungan)
-                        catat_audit_trail(nama_aktor_aktif, "Unggah & Gabung Excel", f"{len(df_baru_up)} Transaksi Baru", "BERHASIL", email_user=user_login["email"])
-                        st.success(f"Berhasil menggabungkan {len(df_baru_up)} transaksi baru ke ruang kerja individu Anda!")
-                        st.rerun()
-                except Exception as err_up:
-                    st.error(f"Gagal memproses file Excel: {err_up}")
+                    baris_hasil_up.append({
+                        "No_Jurnal": f"JRN-2026-{nomor_urut_mulai + i_up:04d}",
+                        "No_Dokumen": str(r_up.get("No_Dokumen", f"IMP-{i_up+1:03d}")),
+                        "Tanggal": str(r_up.get("Tanggal", datetime.now().strftime("%Y-%m-%d %H:%M"))),
+                        "Uraian_Kegiatan": str(r_up.get("Uraian_Kegiatan", "Transaksi Impor Excel")),
+                        "Unit_Kerja": str(r_up.get("Unit_Kerja", "Unit Operasional")),
+                        "Jenis_Transaksi": str(r_up.get("Jenis_Transaksi", "Pengeluaran Operasional")),
+                        "Nominal": nom_v,
+                        "Maker": mk,
+                        "Approver": ap,
+                        "Kanal_Jurnal": str(r_up.get("Kanal_Jurnal", "JK-Pengeluaran Kas")),
+                        "Akun_Debit": str(r_up.get("Akun_Debit", "5101")),
+                        "Akun_Kredit": str(r_up.get("Akun_Kredit", "1102")),
+                        "Status_Workflow": st_wf,
+                        "Catatan_Audit": cat_a,
+                        "Pemilik_Data_Email": user_login["email"]
+                    })
+                if baris_hasil_up:
+                    df_gabung_final = pd.concat([df_transaksi_all, pd.DataFrame(baris_hasil_up)], ignore_index=True)
+                    simpan_transaksi_persisten(df_gabung_final)
+                    catat_audit_trail(user_login["nama"], "Unggah & Gabung Data Excel", f"Menggabungkan {len(baris_hasil_up)} transaksi ({file_up.name})", "BERHASIL", email_user=user_login["email"])
+                    st.success(f"Berhasil menggabungkan **{len(baris_hasil_up)}** transaksi ke ruang kerja `{user_login['email']}`!")
+                    st.rerun()
+            except Exception as ex_up:
+                st.error(f"Gagal memproses berkas Excel: {ex_up}")
 
-    st.subheader("🔍 Pencarian, Filter Ceklist, Ceklis All, Edit & Hapus Transaksi")
-    cari_login = st.text_input("🔎 Pencarian Transaksi (No. Jurnal, No. Bukti, Uraian, Mitra, Catatan Audit)", placeholder="Ketik kata kunci pencarian...", key="cari_user_login")
+    st.divider()
+    st.subheader("🔍 Filter, Pencarian, Ceklis, Edit & Hapus Register Transaksi")
+    f1, f2, f3 = st.columns([1.2, 1, 1])
+    with f1:
+        q_tx = st.text_input("🔍 Cari Transaksi", placeholder="No. Jurnal, Dokumen, Uraian...", key="q_tx_login")
+    with f2:
+        wf_list = sorted(df_kerja_user["Status_Workflow"].dropna().unique().tolist()) if len(df_kerja_user) else []
+        pilih_wf = st.multiselect("✅ Filter Status Workflow (Ceklist)", wf_list, default=wf_list, key="wf_login")
+    with f3:
+        kn_list = sorted(df_kerja_user["Kanal_Jurnal"].dropna().unique().tolist()) if len(df_kerja_user) else []
+        pilih_kn = st.multiselect("🗂️ Filter Kanal Jurnal (Ceklist)", kn_list, default=kn_list, key="kn_login")
 
-    fl1, fl2 = st.columns(2)
-    with fl1:
-        st.markdown("**Filter Status Workflow (Pilihan Ceklist):**")
-        daftar_wf_all = ["DISETUJUI / POSTED", "TERVALIDASI", "DRAFT / TERIMPOR", "TERTANDA ANOMALI / DITOLAK"]
-        wf_dipilih = []
-        for w_item in daftar_wf_all:
-            cnt_w = int((df_hasil_audit["Status_Workflow"] == w_item).sum()) if not df_hasil_audit.empty else 0
-            if st.checkbox(f"{w_item} ({cnt_w})", value=True, key=f"usr_wf_{w_item}"):
-                wf_dipilih.append(w_item)
+    df_tampil = df_kerja_user[
+        df_kerja_user["Status_Workflow"].isin(pilih_wf) &
+        df_kerja_user["Kanal_Jurnal"].isin(pilih_kn)
+    ].copy()
+    if q_tx.strip():
+        df_tampil = df_tampil[df_tampil.apply(lambda r: q_tx.lower() in " ".join(r.astype(str)).lower(), axis=1)]
 
-    with fl2:
-        st.markdown("**Filter Kanal Jurnal (Pilihan Ceklist):**")
-        daftar_kn_all = sorted(df_hasil_audit["Kanal_Jurnal"].unique().tolist()) if not df_hasil_audit.empty else ["Jurnal Umum"]
-        kn_dipilih = []
-        for k_item in daftar_kn_all:
-            cnt_k = int((df_hasil_audit["Kanal_Jurnal"] == k_item).sum()) if not df_hasil_audit.empty else 0
-            if st.checkbox(f"{k_item} ({cnt_k})", value=True, key=f"usr_kn_{k_item}"):
-                kn_dipilih.append(k_item)
+    act1, act2, act3 = st.columns([1, 1, 1])
+    with act1:
+        if st.button("☑️ Ceklis All / Batal Ceklis All", key="btn_ca_tx", use_container_width=True):
+            st.session_state["ceklis_all_tx"] = not st.session_state["ceklis_all_tx"]
+    with act2:
+        btn_simpan_edit_tx = st.button("💾 Simpan Perubahan Edit", key="btn_save_tx", use_container_width=True)
+    with act3:
+        btn_hapus_ceklis_tx = st.button("🗑️ Hapus Baris Terceklis", key="btn_del_tx", use_container_width=True)
 
-    if not df_hasil_audit.empty:
-        df_filter_usr = df_hasil_audit[
-            df_hasil_audit["Status_Workflow"].isin(wf_dipilih) &
-            df_hasil_audit["Kanal_Jurnal"].isin(kn_dipilih)
-        ].copy()
-        if cari_login.strip():
-            ql = cari_login.strip().lower()
-            df_filter_usr = df_filter_usr[df_filter_usr.apply(lambda r: ql in " ".join(r.astype(str)).lower(), axis=1)]
-    else:
-        df_filter_usr = pd.DataFrame(columns=["No_Jurnal", "No_Bukti", "Waktu_Transaksi", "Kanal_Jurnal", "Uraian", "Mitra", "Akun_Debit", "Akun_Kredit", "Nominal", "Status_Workflow", "Catatan_Audit"])
-
-    b_act1, b_act2, b_act3, b_act4 = st.columns([1, 1, 1.2, 1.2])
-    if b_act1.button("☑️ Ceklis All", key="usr_ceklis_all", use_container_width=True):
-        st.session_state["usr_ceklis_default"] = True
-    if b_act2.button("⬜ Batal Ceklis All", key="usr_batal_all", use_container_width=True):
-        st.session_state["usr_ceklis_default"] = False
-
-    df_filter_usr.insert(0, "Ceklis", st.session_state.get("usr_ceklis_default", False))
-    df_edited = st.data_editor(
-        df_filter_usr[["Ceklis", "No_Jurnal", "No_Bukti", "Waktu_Transaksi", "Kanal_Jurnal", "Uraian", "Mitra", "Akun_Debit", "Akun_Kredit", "Nominal", "Status_Workflow", "Catatan_Audit"]],
-        disabled=["No_Jurnal", "Status_Workflow", "Catatan_Audit"],
+    df_tx_editor = df_tampil.copy()
+    df_tx_editor.insert(0, "Pilih", st.session_state["ceklis_all_tx"])
+    hasil_edit_tx = st.data_editor(
+        df_tx_editor,
         use_container_width=True,
         hide_index=True,
-        key="editor_transaksi_individu"
+        disabled=["No_Jurnal", "Pemilik_Data_Email"],
+        key="grid_tx_login"
     )
 
-    if b_act3.button("💾 Simpan Perubahan Edit", type="primary", use_container_width=True):
-        df_master_up = df_semua_transaksi.copy()
-        for _, ed_row in df_edited.iterrows():
-            idx_match = df_master_up.index[df_master_up["No_Jurnal"] == ed_row["No_Jurnal"]]
-            if len(idx_match) > 0:
-                for col_edit in ["No_Bukti", "Waktu_Transaksi", "Kanal_Jurnal", "Uraian", "Mitra", "Akun_Debit", "Akun_Kredit", "Nominal"]:
-                    df_master_up.loc[idx_match, col_edit] = ed_row[col_edit]
-        simpan_transaksi_persisten(df_master_up)
-        catat_audit_trail(nama_aktor_aktif, "Edit Transaksi", f"{len(df_edited)} Baris Diperbarui", "DISIMPAN", email_user=user_login["email"])
-        st.success("Perubahan edit transaksi berhasil disimpan!")
+    if btn_simpan_edit_tx:
+        for _, r_ed in hasil_edit_tx.iterrows():
+            idx_asli = df_transaksi_all[df_transaksi_all["No_Jurnal"] == r_ed["No_Jurnal"]].index
+            for kol_u in ["No_Dokumen", "Tanggal", "Uraian_Kegiatan", "Unit_Kerja", "Nominal", "Maker", "Approver", "Kanal_Jurnal", "Status_Workflow", "Catatan_Audit"]:
+                df_transaksi_all.loc[idx_asli, kol_u] = r_ed[kol_u]
+        simpan_transaksi_persisten(df_transaksi_all)
+        catat_audit_trail(user_login["nama"], "Edit Transaksi", "Menyimpan pembaruan register transaksi", "BERHASIL", email_user=user_login["email"])
+        st.success("Perubahan data transaksi berhasil disimpan permanen!")
         st.rerun()
 
-    if b_act4.button("🗑️ Hapus Transaksi Terceklis", use_container_width=True):
-        jurnal_hapus = df_edited[df_edited["Ceklis"] == True]["No_Jurnal"].tolist()
-        if not jurnal_hapus:
-            st.warning("Centang minimal satu baris pada kolom Ceklis untuk menghapus.")
+    if btn_hapus_ceklis_tx:
+        jurnal_terpilih = hasil_edit_tx[hasil_edit_tx["Pilih"] == True]["No_Jurnal"].tolist()
+        if not jurnal_terpilih:
+            st.warning("Centang minimal satu baris pada kolom 'Pilih' terlebih dahulu.")
         else:
-            df_sisa = df_semua_transaksi[~df_semua_transaksi["No_Jurnal"].isin(jurnal_hapus)].copy()
+            df_sisa = df_transaksi_all[~df_transaksi_all["No_Jurnal"].isin(jurnal_terpilih)].copy()
             simpan_transaksi_persisten(df_sisa)
-            catat_audit_trail(nama_aktor_aktif, "Hapus Transaksi Terceklis", ", ".join(jurnal_hapus), "DIHAPUS", email_user=user_login["email"])
-            st.session_state["usr_ceklis_default"] = False
-            st.success(f"Berhasil menghapus {len(jurnal_hapus)} transaksi terceklis.")
+            catat_audit_trail(user_login["nama"], "Hapus Transaksi Terceklis", f"Menghapus {len(jurnal_terpilih)} jurnal", "BERHASIL", email_user=user_login["email"])
+            st.session_state["ceklis_all_tx"] = False
+            st.success(f"Berhasil menghapus **{len(jurnal_terpilih)}** transaksi terceklis!")
             st.rerun()
 
-# ==============================================================================
-# TAB 2: BUKU BESAR (GENERAL LEDGER) & NERACA SALDO AKHIR
-# ==============================================================================
+# ------------------------------------------------------------------------------
+# TAB 2: BUKU BESAR (GENERAL LEDGER) INDIVIDUAL
+# ------------------------------------------------------------------------------
 with tabs_utama[1]:
-    st.subheader("📚 Buku Besar (General Ledger) & Neraca Saldo Akhir Individu")
-    st.caption("Menghitung akumulasi Saldo Awal + Mutasi Jurnal berstatus **DISETUJUI / POSTED** pada ruang kerja Anda.")
-    st.dataframe(df_gl, use_container_width=True, hide_index=True)
+    st.subheader("📚 Buku Besar (General Ledger) — Akumulasi Jurnal POSTED")
+    df_posted_u = df_kerja_user[df_kerja_user["Status_Workflow"] == "DISETUJUI / POSTED"].copy()
+    akun_ref = [
+        ("1101", "Kas Tunai Bendahara"),
+        ("1102", "Bank Operasional"),
+        ("1201", "Peralatan & Sarana"),
+        ("2101", "Utang & Akrual"),
+        ("4101", "Pendapatan Operasional"),
+        ("5101", "Beban Operasional")
+    ]
+    rows_gl = []
+    for kd, nm in akun_ref:
+        d_sum = float(df_posted_u[df_posted_u["Akun_Debit"].astype(str) == kd]["Nominal"].sum())
+        k_sum = float(df_posted_u[df_posted_u["Akun_Kredit"].astype(str) == kd]["Nominal"].sum())
+        rows_gl.append({"Kode_Akun": kd, "Nama_Akun": nm, "Mutasi_Debit": d_sum, "Mutasi_Kredit": k_sum, "Saldo_Net": d_sum - k_sum})
+    df_gl_u = pd.DataFrame(rows_gl)
+    st.dataframe(df_gl_u, use_container_width=True, hide_index=True)
 
-# ==============================================================================
-# TAB 3: STATISTIK & VISUALISASI DATA
-# ==============================================================================
+# ------------------------------------------------------------------------------
+# TAB 3: ANALISIS STATISTIK & VISUALISASI DATA ELEGAN
+# ------------------------------------------------------------------------------
 with tabs_utama[2]:
-    st.subheader("📊 Analisis Statistik & Visualisasi Keuangan Ruang Kerja")
-    if df_hasil_audit.empty:
-        st.info("Belum ada transaksi pada ruang kerja individu Anda untuk divisualisasikan.")
+    st.subheader("📊 Analisis Statistik Deskriptif & Visualisasi Akuntansi")
+    if len(df_kerja_user) == 0:
+        st.info("Belum ada transaksi pada ruang kerja Anda. Silakan unggah data Excel pada Tab 1.")
     else:
+        arr_u = df_kerja_user["Nominal"].to_numpy(dtype=float)
+        s1, s2, s3, s4 = st.columns(4)
+        s1.metric("Rata-Rata (Mean)", format_rp(np.mean(arr_u)))
+        s2.metric("Median (Q2)", format_rp(np.median(arr_u)))
+        s3.metric("Simpangan Baku", format_rp(np.std(arr_u, ddof=1) if len(arr_u) > 1 else 0))
+        s4.metric("Rentang (Min - Max)", f"{format_rp(np.min(arr_u))} s/d {format_rp(np.max(arr_u))}")
+
         g1, g2 = st.columns(2)
         with g1:
-            fig_st1, ax_st1 = plt.subplots(figsize=(6, 3.6))
-            agg_kn = df_hasil_audit.groupby("Kanal_Jurnal")["Nominal"].sum() / 1e6
-            ax_st1.bar(agg_kn.index, agg_kn.values, color="#1d4ed8", width=0.5)
-            ax_st1.set_title("Total Nilai Transaksi per Kanal Jurnal (Juta Rp)", fontsize=10, fontweight="bold")
-            ax_st1.set_ylabel("Juta Rupiah")
-            plt.xticks(rotation=15, fontsize=8)
+            fig_u1, ax_u1 = plt.subplots(figsize=(5.5, 3.2), dpi=180)
+            grp_k = df_kerja_user.groupby("Kanal_Jurnal")["Nominal"].sum() / 1e6
+            ax_u1.bar(grp_k.index, grp_k.values, color="#1d4ed8", width=0.45)
+            ax_u1.set_title("Total Nominal per Kanal Jurnal (Juta Rp)", fontsize=9.5, fontweight="bold")
+            ax_u1.tick_params(axis="x", labelsize=7.5)
             plt.tight_layout()
-            st.pyplot(fig_st1)
-            plt.close(fig_st1)
-
+            st.pyplot(fig_u1)
+            plt.close(fig_u1)
         with g2:
-            fig_st2, ax_st2 = plt.subplots(figsize=(6, 3.6))
-            agg_mt = df_hasil_audit.groupby("Mitra")["Nominal"].sum().sort_values(ascending=True) / 1e6
-            ax_st2.barh(agg_mt.index, agg_mt.values, color="#059669", height=0.5)
-            ax_st2.set_title("Konsentrasi Nilai Transaksi per Mitra (Juta Rp)", fontsize=10, fontweight="bold")
-            ax_st2.set_xlabel("Juta Rupiah")
+            fig_u2, ax_u2 = plt.subplots(figsize=(5.5, 3.2), dpi=180)
+            grp_w = df_kerja_user["Status_Workflow"].value_counts()
+            ax_u2.bar(grp_w.index, grp_w.values, color="#059669", width=0.45)
+            ax_u2.set_title("Distribusi Status Workflow Transaksi", fontsize=9.5, fontweight="bold")
+            ax_u2.tick_params(axis="x", labelsize=7.5)
             plt.tight_layout()
-            st.pyplot(fig_st2)
-            plt.close(fig_st2)
+            st.pyplot(fig_u2)
+            plt.close(fig_u2)
 
-# ==============================================================================
-# TAB 4: JEJAK AUDIT & GRAFIK HISTORI USER LOGIN SERTA AKTIVITAS UNGGAH DATA
-# ==============================================================================
+# ------------------------------------------------------------------------------
+# TAB 4: JEJAK AUDIT & GRAFIK HISTORI USER LOGIN SERTA AKTIVITAS UNGGAH USER
+# ------------------------------------------------------------------------------
 with tabs_utama[3]:
-    st.subheader("🛡️ Jejak Audit & Grafik Histori User Login serta Aktivitas Unggah Data")
-    if not df_log_histori.empty:
+    st.subheader("🛡️ Grafik Histori User Login & Aktivitas Unggah Data Pengguna")
+    if os.path.exists(FILE_AUDIT_LOG):
+        df_log_all = pd.read_csv(FILE_AUDIT_LOG)
+        if peran_aktif != "ADMIN" or not mode_admin_global:
+            df_log_view = df_log_all[df_log_all["Email_User"].astype(str).str.lower() == user_login["email"].lower()].copy()
+        else:
+            df_log_view = df_log_all.copy()
+
         gh1, gh2 = st.columns(2)
         with gh1:
-            df_login_only = df_log_histori[df_log_histori["Aksi"].str.contains("Login", case=False, na=False)]
-            fig_lg, ax_lg = plt.subplots(figsize=(6, 3.5))
-            if not df_login_only.empty:
-                cnt_lg = df_login_only["Aktor"].value_counts()
-                ax_lg.bar(cnt_lg.index, cnt_lg.values, color="#2563eb", width=0.45)
-            ax_lg.set_title("Grafik Histori Frekuensi User Login", fontsize=10, fontweight="bold")
-            ax_lg.set_ylabel("Jumlah Sesi Login")
-            plt.xticks(rotation=12, fontsize=8)
+            df_login_hist = df_log_view[df_log_view["Aktivitas"].str.contains("Login", case=False, na=False)]
+            fig_l1, ax_l1 = plt.subplots(figsize=(5.5, 3.2), dpi=180)
+            if len(df_login_hist) > 0:
+                cnt_l = df_login_hist["Nama_User"].value_counts()
+                ax_l1.barh(cnt_l.index[::-1], cnt_l.values[::-1], color="#1e3a8a", height=0.45)
+            ax_l1.set_title("Grafik Histori User Login (Frekuensi Masuk)", fontsize=9.5, fontweight="bold")
+            ax_l1.set_xlabel("Jumlah Login", fontsize=8.5)
             plt.tight_layout()
-            st.pyplot(fig_lg)
-            plt.close(fig_lg)
+            st.pyplot(fig_l1)
+            plt.close(fig_l1)
 
         with gh2:
-            df_up_only = df_log_histori[df_log_histori["Aksi"].str.contains("Unggah|Gabung", case=False, na=False)]
-            fig_up, ax_up = plt.subplots(figsize=(6, 3.5))
-            if not df_up_only.empty:
-                cnt_up = df_up_only["Aktor"].value_counts()
-                ax_up.bar(cnt_up.index, cnt_up.values, color="#0f766e", width=0.45)
-            ax_up.set_title("Grafik Histori Aktivitas User (Unggah Data Excel)", fontsize=10, fontweight="bold")
-            ax_up.set_ylabel("Frekuensi Unggah Data")
-            plt.xticks(rotation=12, fontsize=8)
+            df_up_hist = df_log_view[df_log_view["Aktivitas"].str.contains("Unggah|Edit|Hapus|Registrasi", case=False, na=False)]
+            fig_l2, ax_l2 = plt.subplots(figsize=(5.5, 3.2), dpi=180)
+            if len(df_up_hist) > 0:
+                cnt_u = df_up_hist["Nama_User"].value_counts()
+                ax_l2.barh(cnt_u.index[::-1], cnt_u.values[::-1], color="#0d9488", height=0.45)
+            ax_l2.set_title("Grafik Histori Aktivitas User (Unggah & Olah Data)", fontsize=9.5, fontweight="bold")
+            ax_l2.set_xlabel("Jumlah Aktivitas", fontsize=8.5)
             plt.tight_layout()
-            st.pyplot(fig_up)
-            plt.close(fig_up)
+            st.pyplot(fig_l2)
+            plt.close(fig_l2)
 
-        st.dataframe(df_log_histori, use_container_width=True, hide_index=True)
+        st.dataframe(df_log_view.iloc[::-1], use_container_width=True, hide_index=True)
+    else:
+        st.info("Belum ada riwayat aktivitas tercatat.")
 
-# ==============================================================================
-# TAB 5: MENU MANAJEMEN TAMBAH ADMIN & OPERATOR (KHUSUS ADMIN)
-# ==============================================================================
-if user_login["role"] == "ADMIN":
+# ------------------------------------------------------------------------------
+# TAB 5 & TAB 6 (KHUSUS ADMINISTRATOR)
+# ------------------------------------------------------------------------------
+if peran_aktif == "ADMIN":
     with tabs_utama[4]:
-        st.subheader("👥 Manajemen Pengguna: Tambah Akun Admin & Operator")
+        st.subheader("👥 Manajemen Pengguna: Tambah Admin & Operator (100% Bebas Biaya)")
         with st.form("form_tambah_admin_operator"):
-            u1, u2, u3, u4 = st.columns([1.4, 1.4, 1.0, 1.0])
-            new_u_nama = u1.text_input("Nama Lengkap Pengguna")
-            new_u_email = u2.text_input("Alamat Email Pengguna")
-            new_u_pass = u3.text_input("Kata Sandi Awal", type="password")
-            new_u_role = u4.selectbox("Peran Akses", ["OPERATOR", "ADMIN"])
-            if st.form_submit_button("➕ Tambahkan Admin / Operator", type="primary"):
-                if not new_u_nama.strip() or "@" not in new_u_email or len(new_u_pass) < 4:
-                    st.warning("Pastikan Nama, Email valid, dan Kata Sandi minimal 4 karakter terisi.")
+            c_n, c_e, c_r = st.columns([1.2, 1.2, 0.8])
+            nama_baru_adm = c_n.text_input("Nama Lengkap Admin / Operator")
+            email_baru_adm = c_e.text_input("Email Institusi / Pengguna")
+            role_baru_adm = c_r.selectbox("Peran Akses", ["ADMIN", "OPERATOR"])
+            simpan_adm_btn = st.form_submit_button("💾 Simpan Akun Admin / Operator (Gratis Rp 0)")
+            if simpan_adm_btn:
+                if not nama_baru_adm.strip() or "@" not in email_baru_adm:
+                    st.warning("Isi Nama Lengkap dan Email yang valid.")
                 else:
-                    list_u = muat_users()
-                    if any(u["email"].lower() == new_u_email.strip().lower() for u in list_u):
-                        st.error("Email tersebut sudah terdaftar di sistem.")
+                    semua_u = muat_users_persisten()
+                    em_target = email_baru_adm.strip().lower()
+                    if any(u["email"].lower() == em_target for u in semua_u):
+                        st.error("Email sudah terdaftar di sistem.")
                     else:
-                        list_u.append({
-                            "nama": new_u_nama.strip(),
-                            "email": new_u_email.strip().lower(),
-                            "password_hash": hash_sandi(new_u_pass),
-                            "role": new_u_role,
-                            "aktif": True
+                        semua_u.append({
+                            "nama": nama_baru_adm.strip(),
+                            "email": em_target,
+                            "role": role_baru_adm,
+                            "aktif": True,
+                            "biaya_layanan": "Gratis (Rp 0)",
+                            "sumber_daftar": "Panel Admin",
+                            "waktu_daftar": datetime.now().strftime("%Y-%m-%d %H:%M")
                         })
-                        simpan_users(list_u)
-                        catat_audit_trail(nama_aktor_aktif, f"Tambah Akun {new_u_role}", new_u_email.strip().lower(), "DITAMBAHKAN", email_user=user_login["email"])
-                        st.success(f"Akun {new_u_role} ({new_u_nama.strip()}) berhasil ditambahkan!")
+                        simpan_users_persisten(semua_u)
+                        catat_audit_trail(user_login["nama"], f"Tambah Akun {role_baru_adm}", em_target, "TERSIMPAN", email_user=user_login["email"])
+                        st.success(f"Akun **{nama_baru_adm}** ({role_baru_adm}) berhasil disimpan permanen!")
                         st.rerun()
 
-        df_users_view = pd.DataFrame(muat_users())[["nama", "email", "role", "aktif"]]
-        st.dataframe(df_users_view, use_container_width=True, hide_index=True)
+        df_users_all = pd.DataFrame(muat_users_persisten())
+        for kol_w, val_w in [("biaya_layanan", "Gratis (Rp 0)"), ("sumber_daftar", "Sistem Utama"), ("waktu_daftar", "2026-01-01 08:00")]:
+            if kol_w not in df_users_all.columns:
+                df_users_all[kol_w] = val_w
 
-# ==============================================================================
-# TAB 6: MANAJEMEN MONETISASI IKLAN (ADSENSE CPM/CPC) & AFILIASI (KHUSUS ADMIN)
-# ==============================================================================
-if user_login["role"] == "ADMIN":
-    with tabs_utama[5]:
-        st.subheader("💰 Pengaturan Monetisasi Web: Iklan (Google AdSense CPM/CPC) & Afiliasi Taat Hukum")
-        st.info(
-            "⚖️ **Landasan Kepatuhan Hukum Monetisasi Web di Indonesia:**\n"
-            "1. **UUD NRI 1945 (Pasal 28D & Pasal 33)**: Menjamin kepastian hukum dan penyelenggaraan usaha ekonomi digital yang jujur serta berkeadilan.\n"
-            "2. **UU No. 1 Tahun 2024 (Perubahan Kedua UU ITE) & Permenkominfo**: Melarang keras muatan perjudian daring (*judol*), penipuan siber, dan konten melanggar kesusilaan.\n"
-            "3. **UU No. 27 Tahun 2022 (UU Pelindungan Data Pribadi / PDP)**: Pencatatan impresi iklan publik dilakukan secara anonim tanpa menjual/membocorkan data pribadi user.\n"
-            "4. **UU No. 8 Tahun 1999 (UU Perlindungan Konsumen) & Etika Pariwara Indonesia (EPI)**: Setiap slot iklan dan tautan afiliasi wajib diberi label transparan (*Iklan Bersponsor / Tautan Afiliasi*).\n"
-            "5. **PP No. 80 Tahun 2019 (PMSE) & UU Harmonisasi Peraturan Perpajakan (UU HPP)**: Pendapatan dari AdSense dan Komisi Afiliasi dicatat sebagai objek penghasilan usaha digital yang taat pajak."
-        )
-        with st.form("form_konfigurasi_monetisasi"):
-            mc1, mc2 = st.columns(2)
-            ads_on = mc1.checkbox("Aktifkan Slot Iklan Display (Google AdSense CPM/CPC)", value=konfigurasi_monetisasi.get("adsense_aktif", True))
-            aff_on = mc2.checkbox("Aktifkan Katalog Produk Afiliasi (Affiliate Marketing)", value=konfigurasi_monetisasi.get("afiliasi_aktif", True))
+        st.divider()
+        st.markdown("### 🛡️ Tabel Kelola Akun Admin & Operator (Pencarian, Filter, Ceklis, Edit & Hapus)")
+        df_adm_only = df_users_all[df_users_all["role"].isin(["ADMIN", "OPERATOR"])].copy()
+        fa1, fa2, fa3 = st.columns([1.2, 1, 1])
+        q_adm = fa1.text_input("🔍 Cari Admin/Operator", key="q_adm")
+        f_role_adm = fa2.multiselect("Filter Peran", ["ADMIN", "OPERATOR"], default=["ADMIN", "OPERATOR"], key="fr_adm")
+        f_stat_adm = fa3.multiselect("Filter Status Aktif", [True, False], default=[True, False], key="fs_adm")
 
-            mc3, mc4, mc5, mc6 = st.columns(4)
-            pub_id = mc3.text_input("Google AdSense Publisher ID", value=konfigurasi_monetisasi.get("publisher_id", "ca-pub-8849201948271045"))
-            slot_id = mc4.text_input("Ad Slot ID", value=konfigurasi_monetisasi.get("slot_id_header", "7419283741"))
-            tarif_cpm = mc5.number_input("Estimasi Tarif CPM (Rp / 1.000 Tayang)", value=float(konfigurasi_monetisasi.get("tarif_cpm_rp", 18500.0)), step=500.0)
-            tarif_cpc = mc6.number_input("Estimasi Tarif CPC (Rp / Klik)", value=float(konfigurasi_monetisasi.get("tarif_cpc_rp", 2400.0)), step=100.0)
+        df_adm_filt = df_adm_only[df_adm_only["role"].isin(f_role_adm) & df_adm_only["aktif"].isin(f_stat_adm)].copy()
+        if q_adm.strip():
+            df_adm_filt = df_adm_filt[df_adm_filt.apply(lambda r: q_adm.lower() in " ".join(r.astype(str)).lower(), axis=1)]
 
-            if st.form_submit_button("💾 Simpan Konfigurasi Monetisasi", type="primary"):
-                konfigurasi_monetisasi["adsense_aktif"] = ads_on
-                konfigurasi_monetisasi["afiliasi_aktif"] = aff_on
-                konfigurasi_monetisasi["publisher_id"] = pub_id.strip()
-                konfigurasi_monetisasi["slot_id_header"] = slot_id.strip()
-                konfigurasi_monetisasi["tarif_cpm_rp"] = float(tarif_cpm)
-                konfigurasi_monetisasi["tarif_cpc_rp"] = float(tarif_cpc)
-                simpan_konfigurasi_monetisasi(konfigurasi_monetisasi)
-                catat_audit_trail(nama_aktor_aktif, "Update Konfigurasi Monetisasi", pub_id, "DISIMPAN (PATUH REGULASI)", email_user=user_login["email"])
-                st.success("Pengaturan Iklan AdSense (CPM/CPC) & Afiliasi berhasil diperbarui dan tervalidasi sesuai regulasi!")
+        ba1, ba2, ba3 = st.columns(3)
+        if ba1.button("☑️ Ceklis All Admin/Op", key="ca_adm_btn", use_container_width=True):
+            st.session_state["ceklis_all_adm"] = not st.session_state["ceklis_all_adm"]
+        save_adm_ed = ba2.button("💾 Simpan Edit Admin/Op", key="sv_adm_btn", use_container_width=True)
+        del_adm_ed = ba3.button("🗑️ Hapus Terceklis Admin/Op", key="dl_adm_btn", use_container_width=True)
+
+        df_adm_ed = df_adm_filt.copy()
+        df_adm_ed.insert(0, "Pilih", st.session_state["ceklis_all_adm"])
+        res_adm = st.data_editor(df_adm_ed, use_container_width=True, hide_index=True, disabled=["email", "biaya_layanan", "sumber_daftar", "waktu_daftar"], key="grid_adm_op")
+
+        if save_adm_ed:
+            semua_u = muat_users_persisten()
+            peta_ed = {r["email"].lower(): r for _, r in res_adm.iterrows()}
+            for u in semua_u:
+                if u["email"].lower() in peta_ed:
+                    u["nama"] = peta_ed[u["email"].lower()]["nama"]
+                    u["role"] = peta_ed[u["email"].lower()]["role"]
+                    u["aktif"] = bool(peta_ed[u["email"].lower()]["aktif"])
+            simpan_users_persisten(semua_u)
+            st.success("Perubahan data Admin & Operator tersimpan!")
+            st.rerun()
+
+        if del_adm_ed:
+            hapus_em = [r["email"].lower() for _, r in res_adm.iterrows() if r["Pilih"] and r["email"].lower() != user_login["email"].lower()]
+            if not hapus_em:
+                st.warning("Pilih minimal satu akun selain akun Admin yang sedang Anda gunakan.")
+            else:
+                semua_u = [u for u in muat_users_persisten() if u["email"].lower() not in hapus_em]
+                simpan_users_persisten(semua_u)
+                st.session_state["ceklis_all_adm"] = False
+                st.success(f"Berhasil menghapus {len(hapus_em)} akun Admin/Operator.")
                 st.rerun()
 
-        with st.form("form_tambah_produk_afiliasi"):
-            st.markdown("#### ➕ Tambah Tautan Produk Afiliasi Baru (Dengan Filter Kepatuhan Hukum Otomatis)")
-            pa1, pa2, pa3, pa4, pa5 = st.columns([1.8, 1.2, 0.9, 0.8, 1.8])
-            aff_judul = pa1.text_input("Nama Produk / Buku / Software")
-            aff_mitra = pa2.text_input("Nama Mitra / Merchant")
-            aff_harga = pa3.number_input("Harga (Rp)", min_value=10000, value=250000, step=10000)
-            aff_komisi = pa4.number_input("Komisi (%)", min_value=1, max_value=80, value=15)
-            aff_url = pa5.text_input("URL Tautan Afiliasi", placeholder="https://...")
-            if st.form_submit_button("Uji Regulasi & Tambahkan Produk Afiliasi"):
-                if aff_judul.strip() and aff_url.strip():
-                    lolos_hukum, pesan_hukum = validasi_kepatuhan_hukum_monetisasi(aff_judul, aff_url, aff_mitra)
-                    if not lolos_hukum:
-                        catat_audit_trail(nama_aktor_aktif, "Blokir Afiliasi Ilegal", aff_judul, pesan_hukum, email_user=user_login["email"])
-                        st.error(pesan_hukum)
-                    else:
-                        list_aff = konfigurasi_monetisasi.get("produk_afiliasi", [])
-                        list_aff.append({
-                            "kode": f"AFF-{len(list_aff)+1:02d}",
-                            "judul": aff_judul.strip(),
-                            "mitra": aff_mitra.strip() or "Mitra Resmi",
-                            "komisi_persen": int(aff_komisi),
-                            "harga_rp": float(aff_harga),
-                            "url": aff_url.strip()
-                        })
-                        konfigurasi_monetisasi["produk_afiliasi"] = list_aff
-                        simpan_konfigurasi_monetisasi(konfigurasi_monetisasi)
-                        catat_audit_trail(nama_aktor_aktif, "Tambah Produk Afiliasi Sah", aff_judul.strip(), pesan_hukum, email_user=user_login["email"])
-                        st.success(f"Produk afiliasi baru berhasil ditambahkan! ({pesan_hukum})")
-                        st.rerun()
+        st.divider()
+        st.markdown("### 👤 Tabel Kelola User Registrasi Mandiri (Pencarian, Filter, Ceklis, Edit & Hapus)")
+        df_usr_only = df_users_all[df_users_all["role"] == "USER"].copy()
+        fu1, fu2 = st.columns([1.5, 1])
+        q_usr = fu1.text_input("🔍 Cari User Registrasi", key="q_usr")
+        f_stat_usr = fu2.multiselect("Filter Status Aktif User", [True, False], default=[True, False], key="fs_usr")
 
-        if os.path.exists(MONETIZE_LOG_FILE):
-            df_mon_log = pd.read_csv(MONETIZE_LOG_FILE)
-            tot_iklan = df_mon_log[df_mon_log['Kanal_Monetisasi'].str.contains('Iklan', na=False)]['Estimasi_Pendapatan_Rp'].sum()
-            tot_aff = df_mon_log[df_mon_log['Kanal_Monetisasi'].str.contains('Afiliasi', na=False)]['Estimasi_Pendapatan_Rp'].sum()
-            tot_bruto = tot_iklan + tot_aff
-            est_pph_umkm = tot_bruto * 0.005  # Estimasi PPh Final PP 55/2022 (0.5%) sebagai pencatatan kepatuhan fiskal
+        df_usr_filt = df_usr_only[df_usr_only["aktif"].isin(f_stat_usr)].copy()
+        if q_usr.strip():
+            df_usr_filt = df_usr_filt[df_usr_filt.apply(lambda r: q_usr.lower() in " ".join(r.astype(str)).lower(), axis=1)]
 
-            m_kpi1, m_kpi2, m_kpi3, m_kpi4 = st.columns(4)
-            m_kpi1.metric("Total Interaksi Monetisasi", f"{len(df_mon_log)} Event")
-            m_kpi2.metric("Estimasi Iklan (CPM/CPC)", f"Rp {tot_iklan:,.2f}")
-            m_kpi3.metric("Potensi Komisi Afiliasi", f"Rp {tot_aff:,.0f}")
-            m_kpi4.metric("Cadangan Pajak PPh 0,5% (PP 55/2022)", f"Rp {est_pph_umkm:,.2f}")
-            st.dataframe(df_mon_log, use_container_width=True, hide_index=True)
+        bu1, bu2, bu3 = st.columns(3)
+        if bu1.button("☑️ Ceklis All User", key="ca_usr_btn", use_container_width=True):
+            st.session_state["ceklis_all_usr"] = not st.session_state["ceklis_all_usr"]
+        save_usr_ed = bu2.button("💾 Simpan Edit User", key="sv_usr_btn", use_container_width=True)
+        del_usr_ed = bu3.button("🗑️ Hapus Terceklis User", key="dl_usr_btn", use_container_width=True)
 
-render_panel_monetisasi_web(konfigurasi_monetisasi, email_pengunjung=user_login["email"])
+        df_usr_ed = df_usr_filt.copy()
+        df_usr_ed.insert(0, "Pilih", st.session_state["ceklis_all_usr"])
+        res_usr = st.data_editor(df_usr_ed, use_container_width=True, hide_index=True, disabled=["email", "biaya_layanan", "sumber_daftar", "waktu_daftar"], key="grid_usr_reg")
+
+        if save_usr_ed:
+            semua_u = muat_users_persisten()
+            peta_u = {r["email"].lower(): r for _, r in res_usr.iterrows()}
+            for u in semua_u:
+                if u["email"].lower() in peta_u:
+                    u["nama"] = peta_u[u["email"].lower()]["nama"]
+                    u["role"] = peta_u[u["email"].lower()]["role"]
+                    u["aktif"] = bool(peta_u[u["email"].lower()]["aktif"])
+            simpan_users_persisten(semua_u)
+            st.success("Perubahan data User Registrasi tersimpan!")
+            st.rerun()
+
+        if del_usr_ed:
+            hapus_u_em = [r["email"].lower() for _, r in res_usr.iterrows() if r["Pilih"]]
+            if not hapus_u_em:
+                st.warning("Centang minimal satu baris user yang akan dihapus.")
+            else:
+                semua_u = [u for u in muat_users_persisten() if u["email"].lower() not in hapus_u_em]
+                simpan_users_persisten(semua_u)
+                st.session_state["ceklis_all_usr"] = False
+                st.success(f"Berhasil menghapus {len(hapus_u_em)} akun User Registrasi.")
+                st.rerun()
+
+    with tabs_utama[5]:
+        st.subheader("💰 Pengaturan Monetisasi Web (Google AdSense CPM/CPC & Afiliasi Taat Hukum)")
+        st.caption("Mendukung keberlanjutan platform gratis (Rp 0) bagi pengguna dengan tetap mematuhi UUD 1945, UU ITE, UU PDP, UU Perlindungan Konsumen, PP PMSE, dan Perpajakan Nasional.")
+        with st.form("form_konfig_monetisasi"):
+            mc1, mc2 = st.columns(2)
+            ads_on = mc1.checkbox("Aktifkan Slot Iklan Google AdSense", value=cfg_monetisasi.get("ads_aktif", True))
+            af_on = mc2.checkbox("Aktifkan Widget Afiliasi Pemasaran", value=cfg_monetisasi.get("afiliasi_aktif", True))
+            pub_id = mc1.text_input("Google AdSense Publisher ID", value=cfg_monetisasi.get("publisher_id", "pub-9876543210987654"))
+            slot_id = mc2.text_input("Ad Slot ID", value=cfg_monetisasi.get("slot_id", "1122334455"))
+            cpm_v = mc1.number_input("Estimasi Tarif CPM (Rp per 1.000 Tayangan)", value=float(cfg_monetisasi.get("tarif_cpm_rp", 15000.0)), step=1000.0)
+            cpc_v = mc2.number_input("Estimasi Tarif CPC (Rp per Klik Iklan)", value=float(cfg_monetisasi.get("tarif_cpc_rp", 1200.0)), step=100.0)
+            j_sp = st.text_input("Judul Konten Sponsor", value=cfg_monetisasi.get("judul_sponsor", ""))
+            d_sp = st.text_input("Deskripsi Konten Sponsor", value=cfg_monetisasi.get("deskripsi_sponsor", ""))
+            u_sp = st.text_input("URL Destinasi Sponsor (Wajib HTTPS)", value=cfg_monetisasi.get("target_url_sponsor", "https://iaiglobal.or.id"))
+
+            if st.form_submit_button("💾 Validasi Hukum & Simpan Pengaturan Monetisasi"):
+                lolos_hukum, pesan_hukum = validasi_kepatuhan_hukum_monetisasi(f"{j_sp} {d_sp}", u_sp)
+                if not lolos_hukum:
+                    st.error(pesan_hukum)
+                else:
+                    cfg_monetisasi.update({
+                        "ads_aktif": ads_on,
+                        "afiliasi_aktif": af_on,
+                        "publisher_id": pub_id.strip(),
+                        "slot_id": slot_id.strip(),
+                        "tarif_cpm_rp": cpm_v,
+                        "tarif_cpc_rp": cpc_v,
+                        "judul_sponsor": j_sp.strip(),
+                        "deskripsi_sponsor": d_sp.strip(),
+                        "target_url_sponsor": u_sp.strip()
+                    })
+                    simpan_json_aman(FILE_MONETISASI, cfg_monetisasi)
+                    st.success(f"{pesan_hukum} — Pengaturan monetisasi berhasil disimpan!")
+
+        if os.path.exists(FILE_MONETISASI_LOG):
+            df_mlog = pd.read_csv(FILE_MONETISASI_LOG)
+            bruto_rp = float(df_mlog["Estimasi_Pendapatan_Rp"].sum())
+            pph_final = bruto_rp * 0.005  # Simulasi PPh Final 0,5% (PP No. 55/2022)
+            k1, k2, k3 = st.columns(3)
+            k1.metric("Total Interaksi Monetisasi", f"{len(df_mlog)} Event")
+            k2.metric("Estimasi Pendapatan Bruto", format_rp(bruto_rp))
+            k3.metric("Cadangan PPh Final (0,5%)", format_rp(pph_final))
+            st.dataframe(df_mlog.iloc[::-1], use_container_width=True, hide_index=True)
+
+render_slot_iklan_dan_afiliasi(cfg_monetisasi)
+render_footer_legal()
